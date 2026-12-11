@@ -246,6 +246,12 @@ namespace Vectarr.Palooza.Classes.Projects
                     continue;
                 }
 
+                if (string.Equals(bid.Status, BuyerProjectBidStatuses.Declined, StringComparison.Ordinal))
+                {
+                    excluded.Add(new ExcludedBid { Id = bid.Id, Reason = "declined" });
+                    continue;
+                }
+
                 if (bid.Status is BuyerProjectBidStatuses.Submitted or BuyerProjectBidStatuses.Awarded or BuyerProjectBidStatuses.Closed)
                 {
                     visible.Add(bid);

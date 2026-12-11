@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.Classes.Projects;
 using Vectarr.Palooza.Context;
 using Vectarr.Palooza.Model;
 
@@ -53,8 +54,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private readonly BidReceivedMailer? _mailer;
         private readonly PartQaService? _qa;
         private readonly ContactModerationService? _moderation;
+        private readonly BuyerMarkupOptions _pricing;
 
-        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null, PartQaService? qa = null, ContactModerationService? moderation = null)
+        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null, PartQaService? qa = null, ContactModerationService? moderation = null, BuyerMarkupOptions? pricing = null)
         {
             _db = db;
             _files = files;
@@ -63,6 +65,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             _mailer = mailer;
             _qa = qa;
             _moderation = moderation;
+            _pricing = pricing ?? new BuyerMarkupOptions();
         }
 
         public async Task<BidLotCommandResult> SubmitAsync(BidLotSubmitRequest request, CancellationToken cancellationToken)
@@ -380,13 +383,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 PublicId = Guid.NewGuid(),
                 Status = BidLotBidStatuses.Received,
-                Amount = amount,
                 Currency = currency,
                 LeadDays = leadDays,
                 EstimatedShipping = estimatedShipping,
                 Notes = notes,
                 ReceivedAt = DateTime.UtcNow
             };
+            ApplyShopPrice(bid, amount);
             part.Bids.Add(bid);
             part.LastModified = DateTime.UtcNow;
             lot.LastModified = DateTime.UtcNow;
@@ -403,7 +406,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                     lotId = lot.PublicId,
                     partId = part.PublicId,
                     bidId = bid.PublicId,
-                    amount,
+                    amount = bid.Amount,
                     currency,
                     leadTimeDays = leadDays,
                     estimatedShipping
@@ -424,9 +427,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             var lot = await LoadOwnedAsync(ownerIdentityId, lotId, cancellationToken);
             var part = lot?.Parts.FirstOrDefault(row => row.PublicId == partId && !row.IsRemoved);
             var bid = part?.Bids.FirstOrDefault(row => row.PublicId == bidId && !row.IsRemoved);
-            if (lot == null || part == null || bid == null)
+            if (lot == null || part == null || bid == null || lot.OwnerIdentityId != ownerIdentityId)
             {
                 return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            if (bid.Status == BidLotBidStatuses.Declined)
+            {
+                return new BidLotCommandResult { StatusCode = 400, Message = "A declined bid cannot be awarded." };
             }
 
             var now = DateTime.UtcNow;
@@ -488,13 +496,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 PublicId = Guid.NewGuid(),
                 Status = BidLotBidStatuses.Received,
-                Amount = amount,
                 LeadDays = leadTimeDays,
                 EstimatedShipping = estimatedShipping,
                 Notes = notes,
                 WorkshopId = shop.WorkshopId,
                 ReceivedAt = DateTime.UtcNow
             };
+            ApplyShopPrice(bid, amount);
             var held = false;
             if (_moderation != null && await _moderation.HoldAsync("bid", bid.PublicId.ToString("D"), shopIdentityId, apiKeyId, notes, cancellationToken))
             {
@@ -543,7 +551,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
 
             if (amount.HasValue)
             {
-                bid.Amount = amount;
+                ApplyShopPrice(bid, amount);
             }
 
             if (leadTimeDays.HasValue)
@@ -625,6 +633,150 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             return (workshopId.Value, null);
+        }
+
+        public async Task<BidLotCommandResult> DeclineBidAsync(int ownerIdentityId, Guid lotId, Guid partId, Guid bidId, string? reason, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, lotId, cancellationToken);
+            var part = lot?.Parts.FirstOrDefault(row => row.PublicId == partId && !row.IsRemoved);
+            var bid = part?.Bids.FirstOrDefault(row => row.PublicId == bidId && !row.IsRemoved);
+            if (lot == null || part == null || bid == null || lot.OwnerIdentityId != ownerIdentityId)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            if (bid.Status == BidLotBidStatuses.Declined)
+            {
+                return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
+            }
+
+            if (bid.Status != BidLotBidStatuses.Received)
+            {
+                return new BidLotCommandResult { StatusCode = 400, Message = "Only a received bid can be declined." };
+            }
+
+            var cleaned = CleanReason(reason);
+            if (cleaned.Error != null)
+            {
+                return new BidLotCommandResult { StatusCode = 400, Message = cleaned.Error };
+            }
+
+            ApplyDecline(bid, cleaned.Value);
+            part.LastModified = bid.LastModified;
+            lot.LastModified = bid.LastModified;
+            await _db.SaveChangesAsync(cancellationToken);
+            await NotifyDeclineAsync(lot, part, bid, cancellationToken);
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
+        }
+
+        public async Task<BidLotCommandResult> DeclineLotAsync(int ownerIdentityId, Guid lotId, string? reason, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, lotId, cancellationToken);
+            if (lot == null || lot.OwnerIdentityId != ownerIdentityId)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            var cleaned = CleanReason(reason);
+            if (cleaned.Error != null)
+            {
+                return new BidLotCommandResult { StatusCode = 400, Message = cleaned.Error };
+            }
+
+            var fresh = lot.Parts.Where(part => !part.IsRemoved).SelectMany(part => part.Bids.Where(bid => !bid.IsRemoved && bid.Status == BidLotBidStatuses.Received)).ToList();
+            foreach (var bid in fresh)
+            {
+                ApplyDecline(bid, cleaned.Value);
+            }
+
+            if (fresh.Count > 0)
+            {
+                lot.LastModified = DateTime.UtcNow;
+                await _db.SaveChangesAsync(cancellationToken);
+                foreach (var bid in fresh)
+                {
+                    var part = lot.Parts.First(row => row.Id == bid.BidLotPartId || row.Bids.Contains(bid));
+                    await NotifyDeclineAsync(lot, part, bid, cancellationToken);
+                }
+            }
+
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
+        }
+
+        private void ApplyShopPrice(BidLotReceivedBid bid, decimal? shopAmount)
+        {
+            if (!shopAmount.HasValue)
+            {
+                return;
+            }
+
+            var percent = BuyerPriceMath.NormalizePercent(_pricing.Percent);
+            bid.UnitCost = shopAmount;
+            bid.MarkupPercent = percent;
+            bid.Amount = BuyerPriceMath.Apply(shopAmount.Value, percent);
+        }
+
+        private static void ApplyDecline(BidLotReceivedBid bid, string? reason)
+        {
+            bid.Status = BidLotBidStatuses.Declined;
+            bid.DeclineReason = reason;
+            bid.DeclinedAt = DateTime.UtcNow;
+            bid.LastModified = bid.DeclinedAt.Value;
+        }
+
+        private static (string? Value, string? Error) CleanReason(string? reason)
+        {
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                return (null, null);
+            }
+
+            var trimmed = reason.Trim();
+            return trimmed.Length > 2000 ? (null, "Reason is longer than 2000 characters.") : (trimmed, null);
+        }
+
+        private async Task NotifyDeclineAsync(BidLot lot, BidLotPart part, BidLotReceivedBid bid, CancellationToken cancellationToken)
+        {
+            if (_notifier == null)
+            {
+                return;
+            }
+
+            await _notifier.PublishAsync(lot.OwnerIdentityId, "bid.declined", new
+            {
+                lotId = lot.PublicId,
+                partId = part.PublicId,
+                bidId = bid.PublicId,
+                amount = bid.Amount,
+                currency = bid.Currency,
+                leadTimeDays = bid.LeadDays,
+                estimatedShipping = bid.EstimatedShipping,
+                reason = bid.DeclineReason
+            }, cancellationToken);
+            if (bid.WorkshopId == null)
+            {
+                return;
+            }
+
+            var workshop = await _db.Set<Workshop>().Include(row => row.UserAccount).ThenInclude(row => row.Identity)
+                .FirstOrDefaultAsync(row => row.Id == bid.WorkshopId, cancellationToken);
+            var identityId = workshop?.UserAccount?.Identity?.Id;
+            if (identityId == null || identityId == lot.OwnerIdentityId)
+            {
+                return;
+            }
+
+            await _notifier.PublishAsync(identityId.Value, "bid.declined", new
+            {
+                lotId = lot.PublicId,
+                partId = part.PublicId,
+                bidId = bid.PublicId,
+                amount = bid.UnitCost,
+                currency = bid.Currency,
+                leadTimeDays = bid.LeadDays,
+                estimatedShipping = bid.EstimatedShipping,
+                reason = bid.DeclineReason
+            }, cancellationToken);
         }
 
         private async Task<BidLotCommandResult?> Blocked(int identityId, Guid? apiKeyId, CancellationToken cancellationToken)
@@ -942,7 +1094,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                     {
                         Id = bid.PublicId,
                         Status = bid.Status,
-                        Amount = bid.Amount,
+                        Amount = bid.UnitCost ?? bid.Amount,
                         Currency = bid.Currency,
                         LeadTimeDays = bid.LeadDays,
                         EstimatedShipping = bid.EstimatedShipping,
@@ -987,6 +1139,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 LeadTimeDays = bid.LeadDays,
                 EstimatedShipping = bid.EstimatedShipping,
                 Notes = bid.Notes,
+                DeclineReason = bid.DeclineReason,
                 ReceivedAt = DateTime.SpecifyKind(bid.ReceivedAt, DateTimeKind.Utc)
             }).ToList();
             var partShip = Ship(part.City, part.State, part.PostalCode, part.Country);

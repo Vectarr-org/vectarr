@@ -29,6 +29,11 @@ namespace Vectarr.Palooza.Classes.Projects
                 return Fail("Bid was not found.");
             }
 
+            if (string.Equals(bid.Status, BuyerProjectBidStatuses.Declined, StringComparison.Ordinal))
+            {
+                return Fail("A declined bid cannot be awarded.");
+            }
+
             if (!string.Equals(bid.Status, BuyerProjectBidStatuses.Submitted, StringComparison.Ordinal))
             {
                 return Fail("Only a submitted bid can be awarded.");

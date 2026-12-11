@@ -30,12 +30,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
         private readonly VectarrPostgresDBContext _db;
         private readonly IBidLotNotifier? _notifier;
         private readonly bool _ordersEnabled;
+        private readonly BuyerMarkupOptions _pricing;
+        private readonly BuyerProjectOrderService _orders;
 
-        public BuyerProjectService(VectarrPostgresDBContext db, IBidLotNotifier? notifier = null, ProjectOrderOptions? orders = null)
+        public BuyerProjectService(VectarrPostgresDBContext db, IBidLotNotifier? notifier = null, ProjectOrderOptions? orders = null, BuyerMarkupOptions? pricing = null, BuyerProjectOrderService? orderService = null)
         {
             _db = db;
             _notifier = notifier;
             _ordersEnabled = orders?.Enabled == true;
+            _pricing = pricing ?? new BuyerMarkupOptions();
+            _orders = orderService ?? new BuyerProjectOrderService(db, orders, notifier);
         }
 
         public BuyerProjectFeaturesModel Features()
@@ -571,12 +575,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "Scope must be part, lot, or package.");
             }
 
-            if (request.Amount == null || !ProjectMoney.IsValidAmount(request.Amount.Value))
+            if (request.Amount == null || !BuyerBidMoney.IsValidAmount(request.Amount.Value))
             {
                 return Problem(400, "Amount is required, in cents, from 0 to 100000000.");
             }
 
-            if (request.EstimatedShipping.HasValue && !ProjectMoney.IsValidAmount(request.EstimatedShipping.Value))
+            if (request.EstimatedShipping.HasValue && !BuyerBidMoney.IsValidAmount(request.EstimatedShipping.Value))
             {
                 return Problem(400, "estimatedShipping must be a non-negative amount in cents, or omitted.");
             }
@@ -598,12 +602,15 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "Notes are longer than 4000 characters.");
             }
 
+            var percent = PricingPercent();
             var bid = new BuyerProjectBid
             {
                 PublicId = Guid.NewGuid(),
                 WorkshopId = workshopId,
                 Scope = scope,
                 Amount = request.Amount.Value,
+                MarkupPercent = percent,
+                BuyerAmount = BuyerPriceMath.Apply(request.Amount.Value, percent),
                 EstimatedShipping = request.EstimatedShipping,
                 Currency = currency,
                 LeadDays = leadDays.Value,
@@ -636,7 +643,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                     return Problem(400, "The package has no parts.");
                 }
 
-                var breakdownError = ApplyBreakdown(graph, package, bid, request.LotBreakdown, request.Amount.Value);
+                var breakdownError = ApplyBreakdown(graph, package, bid, request.LotBreakdown, request.Amount.Value, percent);
                 if (breakdownError != null)
                 {
                     return Problem(400, breakdownError);
@@ -735,7 +742,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 projectId = graph.Project.PublicId,
                 bidId = saved.PublicId,
                 scope = saved.Scope,
-                amount = saved.Amount,
+                amount = saved.BuyerAmount,
                 currency = saved.Currency,
                 leadTimeDays = saved.LeadDays,
                 leadDays = saved.LeadDays,
@@ -776,10 +783,10 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             return new BuyerProjectResult { Bid = MapBid(graph, bid, Audience.Shop, workshopId), ETag = Etag(graph) };
         }
 
-        public async Task<BuyerProjectResult> AwardAsync(Guid projectId, Guid bidId, int awardedByIdentityId, bool onBehalfOfBuyer, int? ownerIdentityId, CancellationToken cancellationToken)
+        public async Task<BuyerProjectResult> DeclineBidAsync(int ownerIdentityId, Guid projectId, Guid bidId, string? reason, CancellationToken cancellationToken)
         {
             var graph = await LoadAsync(projectId, cancellationToken);
-            if (graph == null || (!onBehalfOfBuyer && graph.Project.OwnerIdentityId != ownerIdentityId))
+            if (graph == null || graph.Project.OwnerIdentityId != ownerIdentityId)
             {
                 return Missing();
             }
@@ -788,6 +795,100 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             if (bid == null)
             {
                 return Missing();
+            }
+
+            if (bid.Status == BuyerProjectBidStatuses.Declined)
+            {
+                return Detail(graph, Audience.Buyer, null);
+            }
+
+            if (bid.Status != BuyerProjectBidStatuses.Submitted)
+            {
+                return Problem(400, "Only a submitted bid can be declined.");
+            }
+
+            var cleaned = CleanReason(reason);
+            if (cleaned.Error != null)
+            {
+                return Problem(400, cleaned.Error);
+            }
+
+            bid.Status = BuyerProjectBidStatuses.Declined;
+            bid.DeclineReason = cleaned.Value;
+            bid.DeclinedAt = DateTime.UtcNow;
+            bid.LastModified = bid.DeclinedAt.Value;
+            Record(graph);
+            await _db.SaveChangesAsync(cancellationToken);
+            await NotifyDeclineAsync(graph, bid, cancellationToken);
+            return Detail(graph, Audience.Buyer, null);
+        }
+
+        public async Task<BuyerProjectResult> DeclineLotAsync(int ownerIdentityId, Guid projectId, Guid lotId, string? reason, CancellationToken cancellationToken)
+        {
+            var graph = await LoadAsync(projectId, cancellationToken);
+            if (graph == null || graph.Project.OwnerIdentityId != ownerIdentityId)
+            {
+                return Missing();
+            }
+
+            var membership = graph.Memberships.FirstOrDefault(row => row.BidLot?.PublicId == lotId);
+            if (membership == null)
+            {
+                return Missing();
+            }
+
+            var cleaned = CleanReason(reason);
+            if (cleaned.Error != null)
+            {
+                return Problem(400, cleaned.Error);
+            }
+
+            var fresh = graph.Bids.Where(row => row.BidLotId == membership.BidLotId && row.Status == BuyerProjectBidStatuses.Submitted).ToList();
+            var now = DateTime.UtcNow;
+            foreach (var bid in fresh)
+            {
+                bid.Status = BuyerProjectBidStatuses.Declined;
+                bid.DeclineReason = cleaned.Value;
+                bid.DeclinedAt = now;
+                bid.LastModified = now;
+            }
+
+            if (fresh.Count > 0)
+            {
+                Record(graph);
+                await _db.SaveChangesAsync(cancellationToken);
+                foreach (var bid in fresh)
+                {
+                    await NotifyDeclineAsync(graph, bid, cancellationToken);
+                }
+            }
+
+            return Detail(graph, Audience.Buyer, null);
+        }
+
+        public async Task<BuyerProjectResult> AwardAsync(Guid projectId, Guid bidId, int awardedByIdentityId, bool onBehalfOfBuyer, int? ownerIdentityId, CancellationToken cancellationToken)
+        {
+            var graph = await LoadAsync(projectId, cancellationToken);
+            if (graph == null)
+            {
+                return Missing();
+            }
+
+            if (!onBehalfOfBuyer && (ownerIdentityId == null || graph.Project.OwnerIdentityId != ownerIdentityId.Value))
+            {
+                return Missing();
+            }
+
+            var bid = graph.Bids.FirstOrDefault(row => row.PublicId == bidId);
+            if (bid == null)
+            {
+                return Missing();
+            }
+
+            var blocked = await _orders.AwardBlockedReasonAsync(graph.Project.Id, cancellationToken);
+            if (blocked != null)
+            {
+                return Problem(400, blocked);
             }
 
             var snapshots = graph.Bids.Select(row => new AwardBidSnapshot
@@ -831,24 +932,21 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
             Record(graph);
             await _db.SaveChangesAsync(cancellationToken);
+            await _orders.SyncAwaitingPaymentAsync(graph.Project.Id, cancellationToken);
             var awardedBidId = bid.PublicId;
             graph = await LoadAsync(projectId, cancellationToken);
             var awardedBid = graph!.Bids.Single(row => row.PublicId == awardedBidId);
-            graph.Shops.TryGetValue(awardedBid.WorkshopId, out var awardedShop);
             await NotifyAsync(graph.Project.OwnerIdentityId, "project.awarded", new
             {
                 projectId = graph.Project.PublicId,
                 bidId = awardedBid.PublicId,
                 scope = awardedBid.Scope,
-                amount = awardedBid.Amount,
+                amount = awardedBid.BuyerAmount,
                 currency = awardedBid.Currency,
                 leadTimeDays = awardedBid.LeadDays,
                 leadDays = awardedBid.LeadDays,
                 estimatedShipping = awardedBid.EstimatedShipping,
-                supplierLabel = ProjectSupplierLabels.For(awardedBid.WorkshopId, WorkshopIds(graph)),
-                supplierName = awardedShop?.Name,
-                city = awardedShop?.City,
-                state = awardedShop?.State
+                supplierLabel = ProjectSupplierLabels.For(awardedBid.WorkshopId, WorkshopIds(graph))
             }, cancellationToken);
             return Detail(graph, onBehalfOfBuyer ? Audience.Admin : Audience.Buyer, null);
         }
@@ -914,6 +1012,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             if (!IsAwarded(graph, part))
             {
                 return Problem(400, "Set progress after the part is awarded.");
+            }
+
+            var payable = graph.Project.Orders.FirstOrDefault(row => !row.IsRemoved);
+            if (payable == null || payable.PaymentStatus is not (ProjectPaymentStatus.Paid or ProjectPaymentStatus.InProduction or ProjectPaymentStatus.Shipped))
+            {
+                return Problem(400, "Work starts after payment is confirmed.");
             }
 
             var next = (status ?? "").Trim();
@@ -1002,6 +1106,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
         {
             var project = Map(graph, audience, workshopId);
             project.ProjectOrdersEnabled = _ordersEnabled;
+            if (audience != Audience.Shop)
+            {
+                var payable = graph.Project.Orders.Where(row => !row.IsRemoved).OrderByDescending(row => row.CreatedDate).FirstOrDefault();
+                project.PaymentStatus = payable?.PaymentStatus;
+                project.AmountDue = payable?.AmountDue;
+                project.HostedInvoiceUrl = payable?.HostedInvoiceUrl;
+            }
+
             return new BuyerProjectResult { Project = project, ETag = Etag(graph) };
         }
 
@@ -1080,6 +1192,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
         private async Task<Graph?> LoadAsync(Guid projectId, CancellationToken cancellationToken)
         {
             var project = await _db.BuyerProjects
+                .Include(row => row.Orders)
                 .Include(row => row.Lots).ThenInclude(row => row.BidLot)
                 .Include(row => row.Packages).ThenInclude(row => row.PackageLots).ThenInclude(row => row.BidLot)
                 .Include(row => row.Awards)
@@ -1243,7 +1356,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 .ToHashSet();
         }
 
-        private static string? ApplyBreakdown(Graph graph, BuyerProjectPackage package, BuyerProjectBid bid, List<BuyerProjectLotAmountModel>? breakdown, decimal amount)
+        private static string? ApplyBreakdown(Graph graph, BuyerProjectPackage package, BuyerProjectBid bid, List<BuyerProjectLotAmountModel>? breakdown, decimal amount, decimal percent)
         {
             if (breakdown == null || breakdown.Count == 0)
             {
@@ -1255,7 +1368,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             decimal sum = 0;
             foreach (var row in breakdown)
             {
-                if (!ProjectMoney.IsValidAmount(row.Amount))
+                if (!BuyerBidMoney.IsValidAmount(row.Amount))
                 {
                     return "Each lot amount must be a non-negative amount in cents.";
                 }
@@ -1271,7 +1384,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                     return "Lot breakdown lists a lot more than once.";
                 }
 
-                bid.LotAmounts.Add(new BuyerProjectBidLotAmount { BidLotId = membership.BidLotId, BidLot = membership.BidLot, Amount = row.Amount });
+                bid.LotAmounts.Add(new BuyerProjectBidLotAmount
+                {
+                    BidLotId = membership.BidLotId,
+                    BidLot = membership.BidLot,
+                    Amount = row.Amount,
+                    BuyerAmount = BuyerPriceMath.Apply(row.Amount, percent)
+                });
                 sum += row.Amount;
             }
 
@@ -1336,7 +1455,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 LotId = bid.BidLotId is int lotId && lotPublic.TryGetValue(lotId, out var lotValue) ? lotValue : null,
                 PackageId = bid.BuyerProjectPackageId is int packageId && packagePublic.TryGetValue(packageId, out var packageValue) ? packageValue : null,
                 SupplierLabel = ProjectSupplierLabels.For(bid.WorkshopId, labels),
-                Amount = bid.Amount,
+                Amount = bid.BuyerAmount,
                 EstimatedShipping = bid.EstimatedShipping,
                 LeadDays = bid.LeadDays,
                 Currency = bid.Currency,
@@ -1344,7 +1463,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 Notes = bid.Notes,
                 PartIds = bid.CoveredParts.Where(row => partPublic.ContainsKey(row.BidLotPartId)).Select(row => partPublic[row.BidLotPartId]).ToList(),
                 LotBreakdown = bid.LotAmounts.Where(row => lotPublic.ContainsKey(row.BidLotId))
-                    .Select(row => new ComparisonLotAmount { LotId = lotPublic[row.BidLotId], Amount = row.Amount })
+                    .Select(row => new ComparisonLotAmount { LotId = lotPublic[row.BidLotId], Amount = row.BuyerAmount })
                     .ToList()
             }).ToList();
 
@@ -1451,7 +1570,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
         private static BuyerProjectBidModel MapBid(Graph graph, BuyerProjectBid bid, Audience audience, int? workshopId)
         {
-            var showIdentity = audience == Audience.Admin || (audience == Audience.Buyer && bid.Status == BuyerProjectBidStatuses.Awarded);
+            var showIdentity = audience == Audience.Admin;
             ShopFace? shop = null;
             if (showIdentity)
             {
@@ -1475,11 +1594,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 Status = bid.Status,
                 SupplierLabel = audience == Audience.Shop ? "You" : ProjectSupplierLabels.For(bid.WorkshopId, WorkshopIds(graph)),
                 AwardedSupplier = shop == null ? null : new AwardedSupplierModel { Name = shop.Name, City = shop.City, State = shop.State },
-                Amount = bid.Amount,
+                Amount = audience == Audience.Shop ? bid.Amount : bid.BuyerAmount,
                 EstimatedShipping = bid.EstimatedShipping,
                 Currency = bid.Currency,
                 LeadDays = bid.LeadDays,
                 Notes = bid.Notes,
+                DeclineReason = bid.DeclineReason,
                 SubmittedAt = Utc(bid.SubmittedAt),
                 AwardedAt = award == null ? null : Utc(award.AwardedAt),
                 CoveredPartIds = bid.CoveredParts
@@ -1492,7 +1612,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                     .Select(row => new BuyerProjectLotAmountModel
                     {
                         LotId = graph.Memberships.First(item => item.BidLotId == row.BidLotId).BidLot!.PublicId,
-                        Amount = row.Amount
+                        Amount = audience == Audience.Shop ? row.Amount : row.BuyerAmount
                     })
                     .OrderBy(row => row.LotId)
                     .ToList()
@@ -1699,6 +1819,62 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
             error = null;
             return true;
+        }
+
+        private decimal PricingPercent()
+        {
+            return BuyerPriceMath.NormalizePercent(_pricing.Percent);
+        }
+
+        private async Task NotifyDeclineAsync(Graph graph, BuyerProjectBid bid, CancellationToken cancellationToken)
+        {
+            await NotifyAsync(graph.Project.OwnerIdentityId, "project.bid_declined", new
+            {
+                projectId = graph.Project.PublicId,
+                bidId = bid.PublicId,
+                scope = bid.Scope,
+                amount = bid.BuyerAmount,
+                currency = bid.Currency,
+                leadTimeDays = bid.LeadDays,
+                estimatedShipping = bid.EstimatedShipping,
+                supplierLabel = ProjectSupplierLabels.For(bid.WorkshopId, WorkshopIds(graph)),
+                reason = bid.DeclineReason
+            }, cancellationToken);
+            if (_notifier == null)
+            {
+                return;
+            }
+
+            var workshop = await _db.Set<Workshop>().Include(row => row.UserAccount).ThenInclude(row => row.Identity)
+                .FirstOrDefaultAsync(row => row.Id == bid.WorkshopId, cancellationToken);
+            var identityId = workshop?.UserAccount?.Identity?.Id;
+            if (identityId == null || identityId == graph.Project.OwnerIdentityId)
+            {
+                return;
+            }
+
+            await _notifier.PublishAsync(identityId.Value, "project.bid_declined", new
+            {
+                projectId = graph.Project.PublicId,
+                bidId = bid.PublicId,
+                scope = bid.Scope,
+                amount = bid.Amount,
+                currency = bid.Currency,
+                leadTimeDays = bid.LeadDays,
+                estimatedShipping = bid.EstimatedShipping,
+                reason = bid.DeclineReason
+            }, cancellationToken);
+        }
+
+        private static (string? Value, string? Error) CleanReason(string? reason)
+        {
+            if (string.IsNullOrWhiteSpace(reason))
+            {
+                return (null, null);
+            }
+
+            var trimmed = reason.Trim();
+            return trimmed.Length > 2000 ? (null, "Reason is longer than 2000 characters.") : (trimmed, null);
         }
 
         private static BuyerProjectResult Problem(int statusCode, string message)

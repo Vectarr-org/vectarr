@@ -3,7 +3,7 @@
   "info": {
     "title": "Vectarr buyer projects",
     "version": "1.0.0",
-    "description": "A buyer posts a whole product as bid lots, then splits bidding by lot or offers a package. Live full spec: https://api.vectarr.com/openapi.json. Prices are shop bids. No markup is applied. Project orders are off unless ProjectOrders:Enabled is true, and the charge step does not call a payment provider."
+    "description": "A buyer posts a whole product as bid lots, then splits bidding by lot or offers a package. Live full spec: https://api.vectarr.com/openapi.json. amount on buyer responses is the buyer price. Shop name, city, and state are omitted. estimatedShipping is not included in amount or amountDue. Project orders start as awaitingPayment. The charge step does not call a card charge."
   },
   "servers": [{ "url": "https://api.vectarr.com" }],
   "tags": [
@@ -83,7 +83,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Lots, parts, packages, and anonymised bids. No markup, unit cost, phone, email, or shop postal code.",
+            "description": "Lots, parts, packages, and anonymised bids. amount is the buyer price. No shop name, city, state, phone, email, or shop postal code.",
             "content": {
               "application/json": {
                 "example": {
@@ -266,7 +266,7 @@
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "requestBody": { "required": true, "content": { "application/json": { "example": { "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31" } } } },
         "responses": {
-          "200": { "description": "The project. Awarded bids include awardedSupplier name, city, and state." },
+          "200": { "description": "The project. Bids keep the supplier label. Shop name, city, and state are not included. amount is the buyer price." },
           "400": { "description": "The bid is not submitted, or a part is already awarded." }
         }
       }
@@ -576,7 +576,7 @@
         }
       },
       "OrderPart": { "type": "object", "required": ["id", "partNumber", "quantity"], "properties": { "id": { "type": "string", "format": "uuid" }, "partNumber": { "type": "string" }, "quantity": { "type": "integer" } } },
-      "OrderLine": { "type": "object", "required": ["bidId", "scope", "amount", "leadDays", "parts"], "properties": { "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "supplierLabel": { "type": "string" }, "awardedSupplier": { "$ref": "#/components/schemas/AwardedSupplier" }, "amount": { "type": "number", "description": "Price only." }, "estimatedShipping": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/OrderPart" } } } },
+      "OrderLine": { "type": "object", "required": ["bidId", "scope", "amount", "leadDays", "parts"], "properties": { "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number", "description": "Buyer price only. estimatedShipping is not included." }, "estimatedShipping": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/OrderPart" } } } },
       "BuyerProjectOrder": {
         "type": "object",
         "required": ["id", "status", "chargeStatus", "currency", "total", "lines"],
@@ -598,7 +598,7 @@
       "CreateProjectRequest": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "clientReference": { "type": "string" }, "notes": { "type": "string" }, "currency": { "type": "string" }, "allowSplitBidding": { "type": "boolean" }, "offerWholePackage": { "type": "boolean" }, "lotIds": { "type": "array", "items": { "type": "string", "format": "uuid" } } } },
       "BidRequest": { "type": "object", "required": ["scope", "amount", "leadDays"], "properties": { "scope": { "type": "string", "enum": ["part", "lot", "package"] }, "partId": { "type": "string", "format": "uuid" }, "lotId": { "type": "string", "format": "uuid" }, "packageId": { "type": "string", "format": "uuid" }, "partIds": { "type": "array", "items": { "type": "string", "format": "uuid" } }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "currency": { "type": "string" }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer", "description": "Same as leadDays. Either field is accepted." }, "notes": { "type": "string" }, "lotBreakdown": { "type": "array", "items": { "$ref": "#/components/schemas/LotAmount" } } } },
       "AwardRequest": { "type": "object", "required": ["bidId"], "properties": { "bidId": { "type": "string", "format": "uuid" } } },
-      "WebhookEvent": { "type": "object", "required": ["id", "type", "createdAt", "data"], "properties": { "id": { "type": "string" }, "type": { "type": "string", "enum": ["project.bid_received", "project.awarded"] }, "createdAt": { "type": "string", "format": "date-time" }, "data": { "type": "object", "properties": { "projectId": { "type": "string", "format": "uuid" }, "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "amount": { "type": "number" }, "currency": { "type": "string" }, "leadTimeDays": { "type": "integer" }, "leadDays": { "type": "integer" }, "estimatedShipping": { "type": "number", "nullable": true }, "supplierLabel": { "type": "string" }, "supplierName": { "type": "string", "nullable": true, "description": "Only on project.awarded." }, "city": { "type": "string", "nullable": true }, "state": { "type": "string", "nullable": true } } } } }
+      "WebhookEvent": { "type": "object", "required": ["id", "type", "createdAt", "data"], "properties": { "id": { "type": "string" }, "type": { "type": "string", "enum": ["project.bid_received", "project.awarded", "project.bid_declined", "project.authorized_to_start"] }, "createdAt": { "type": "string", "format": "date-time" }, "data": { "type": "object", "properties": { "projectId": { "type": "string", "format": "uuid" }, "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "amount": { "type": "number" }, "currency": { "type": "string" }, "leadTimeDays": { "type": "integer" }, "leadDays": { "type": "integer" }, "estimatedShipping": { "type": "number", "nullable": true }, "supplierLabel": { "type": "string", "description": "Supplier A, Supplier B, and so on. Shop name, city, and state are not included." } } } } }
     }
   },
   "security": [{ "bearer": [] }, { "apiKey": [] }]

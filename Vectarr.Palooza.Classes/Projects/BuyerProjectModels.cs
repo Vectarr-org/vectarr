@@ -53,6 +53,7 @@ namespace Vectarr.Palooza.Classes.Projects
             set => LeadDays = value;
         }
         public string? Notes { get; set; }
+        public string? DeclineReason { get; set; }
         public DateTime SubmittedAt { get; set; }
         public DateTime? AwardedAt { get; set; }
         public List<Guid> CoveredPartIds { get; set; } = [];
@@ -102,6 +103,9 @@ namespace Vectarr.Palooza.Classes.Projects
         public bool OfferWholePackage { get; set; }
         /// <summary>Whether POST /api/projects/{id}/orders is available. Read this instead of calling the order route.</summary>
         public bool ProjectOrdersEnabled { get; set; }
+        public string? PaymentStatus { get; set; }
+        public decimal? AmountDue { get; set; }
+        public string? HostedInvoiceUrl { get; set; }
         public DateTime? PublishedAt { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
@@ -182,7 +186,6 @@ namespace Vectarr.Palooza.Classes.Projects
         public Guid BidId { get; set; }
         public string Scope { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
-        public AwardedSupplierModel? AwardedSupplier { get; set; }
         public decimal Amount { get; set; }
         public decimal? EstimatedShipping { get; set; }
         public int LeadDays { get; set; }
@@ -192,10 +195,17 @@ namespace Vectarr.Palooza.Classes.Projects
     public sealed class BuyerProjectOrderModel
     {
         public Guid Id { get; set; }
-        public string Status { get; set; } = ProjectOrderCharge.PaymentPending;
+        public string Status { get; set; } = ProjectPaymentStatus.AwaitingPayment;
+        public string PaymentStatus { get; set; } = ProjectPaymentStatus.AwaitingPayment;
+        public string? PaymentMethod { get; set; }
+        public string? PaymentReference { get; set; }
+        public decimal? PaymentAmount { get; set; }
+        public DateTime? PaidAt { get; set; }
         public string ChargeStatus { get; set; } = ProjectOrderCharge.NotCharged;
         public string ChargeMessage { get; set; } = "";
         public string Currency { get; set; } = "usd";
+        public decimal AmountDue { get; set; }
+        public string? HostedInvoiceUrl { get; set; }
         public decimal Total { get; set; }
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
@@ -273,6 +283,18 @@ namespace Vectarr.Palooza.Classes.Projects
     public sealed class BuyerProjectAwardRequest
     {
         public Guid BidId { get; set; }
+    }
+
+    public sealed class BuyerProjectDeclineRequest
+    {
+        public string? Reason { get; set; }
+    }
+
+    public sealed class BuyerProjectMarkPaidRequest
+    {
+        public string? Method { get; set; }
+        public string? Reference { get; set; }
+        public decimal? Amount { get; set; }
     }
 
     public sealed class BuyerProjectQuestionsRequest

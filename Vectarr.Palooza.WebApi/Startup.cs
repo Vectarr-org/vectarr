@@ -184,10 +184,23 @@ services.AddScoped<IWebhookDns, DnsWebhookResolver>();
             services.AddHostedService<BidNotificationWorker>();
             services.Configure<ProjectOrderOptions>(Configuration.GetSection(ProjectOrderOptions.SectionName));
             services.AddScoped(sp => sp.GetRequiredService<IOptions<ProjectOrderOptions>>().Value);
-            services.AddScoped<BuyerProjectService>();
+            services.Configure<BuyerMarkupOptions>(Configuration.GetSection(BuyerMarkupOptions.SectionName));
+            services.AddScoped(sp => sp.GetRequiredService<IOptions<BuyerMarkupOptions>>().Value);
+            services.AddScoped<IProjectInvoiceClient, StripeProjectInvoiceClient>();
             services.AddScoped(sp => new BuyerProjectOrderService(
                 sp.GetRequiredService<VectarrPostgresDBContext>(),
-                sp.GetRequiredService<IOptions<ProjectOrderOptions>>().Value));
+                sp.GetRequiredService<IOptions<ProjectOrderOptions>>().Value,
+                sp.GetRequiredService<IBidLotNotifier>(),
+                sp.GetRequiredService<IProjectInvoiceClient>(),
+                sp.GetRequiredService<IProjectBuyerCustomer>(),
+                sp.GetRequiredService<StripeGateway>()));
+            services.AddScoped<IProjectBuyerCustomer, StripeProjectBuyerCustomer>();
+            services.AddScoped(sp => new BuyerProjectService(
+                sp.GetRequiredService<VectarrPostgresDBContext>(),
+                sp.GetRequiredService<IBidLotNotifier>(),
+                sp.GetRequiredService<ProjectOrderOptions>(),
+                sp.GetRequiredService<BuyerMarkupOptions>(),
+                sp.GetRequiredService<BuyerProjectOrderService>()));
 
             // Customer project pages (admin BOM + anonymous share link)
             services.AddScoped<ProjectService>();

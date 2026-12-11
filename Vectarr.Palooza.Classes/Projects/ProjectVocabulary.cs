@@ -37,7 +37,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public const string AdminProjects = "api/admin/projects";
     }
 
-    public static class ProjectMoney
+    public static class BuyerBidMoney
     {
         public const decimal MaxAmount = 100000000m;
 
@@ -107,7 +107,6 @@ namespace Vectarr.Palooza.Classes.Projects
         public const string Shipped = "shipped";
         public const string Cancelled = "cancelled";
         public const string StartEvent = "project.authorized_to_start";
-        public const string PaymentFailed = "payment_failed";
     }
 
     public static class ProjectVocabulary
@@ -207,4 +206,5 @@ namespace Vectarr.Palooza.Classes.Projects
             return new string(chars);
         }
     }
+
 }

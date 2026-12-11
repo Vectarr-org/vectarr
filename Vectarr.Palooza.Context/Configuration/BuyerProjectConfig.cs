@@ -81,8 +81,11 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.Status).IsRequired().HasMaxLength(32);
             builder.Property(x => x.Currency).IsRequired().HasMaxLength(8);
             builder.Property(x => x.Amount).HasPrecision(12, 2);
+            builder.Property(x => x.BuyerAmount).HasPrecision(12, 2);
+            builder.Property(x => x.MarkupPercent).HasPrecision(6, 2);
             builder.Property(x => x.EstimatedShipping).HasPrecision(12, 2);
             builder.Property(x => x.Notes).HasColumnType("text");
+            builder.Property(x => x.DeclineReason).HasColumnType("text");
             builder.HasIndex(x => new { x.BuyerProjectId, x.Status });
             builder.HasOne(x => x.BuyerProject)
                 .WithMany(x => x.Bids)
@@ -124,6 +127,7 @@ namespace Vectarr.Palooza.Context.Configuration
         public void Configure(EntityTypeBuilder<BuyerProjectBidLotAmount> builder)
         {
             builder.Property(x => x.Amount).HasPrecision(12, 2);
+            builder.Property(x => x.BuyerAmount).HasPrecision(12, 2);
             builder.HasIndex(x => new { x.BuyerProjectBidId, x.BidLotId }).IsUnique();
             builder.HasOne(x => x.Bid)
                 .WithMany(x => x.LotAmounts)
@@ -194,6 +198,15 @@ namespace Vectarr.Palooza.Context.Configuration
         {
             builder.HasIndex(x => x.PublicId).IsUnique();
             builder.Property(x => x.Status).IsRequired().HasMaxLength(32);
+            builder.Property(x => x.PaymentStatus).IsRequired().HasMaxLength(32);
+            builder.Property(x => x.PaymentMethod).HasMaxLength(40);
+            builder.Property(x => x.PaymentReference).HasMaxLength(120);
+            builder.Property(x => x.PaymentAmount).HasPrecision(12, 2);
+            builder.Property(x => x.AmountDue).HasPrecision(12, 2);
+            builder.Property(x => x.StripeInvoiceId).HasMaxLength(80);
+            builder.Property(x => x.StripeInvoiceStatus).HasMaxLength(32);
+            builder.Property(x => x.HostedInvoiceUrl).HasMaxLength(500);
+            builder.Property(x => x.PaymentFailureNote).HasColumnType("text");
             builder.Property(x => x.ChargeStatus).IsRequired().HasMaxLength(32);
             builder.Property(x => x.ChargeMessage).HasColumnType("text");
             builder.Property(x => x.Currency).IsRequired().HasMaxLength(8);
@@ -214,6 +227,9 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.SupplierName).HasMaxLength(200);
             builder.Property(x => x.SupplierCity).HasMaxLength(80);
             builder.Property(x => x.SupplierState).HasMaxLength(80);
+            builder.Property(x => x.ShopAmount).HasPrecision(12, 2);
+            builder.Property(x => x.MarkupPercent).HasPrecision(6, 2);
+            builder.Property(x => x.BuyerAmount).HasPrecision(12, 2);
             builder.Property(x => x.Amount).HasPrecision(12, 2);
             builder.Property(x => x.EstimatedShipping).HasPrecision(12, 2);
             builder.HasOne(x => x.Order)
@@ -232,6 +248,16 @@ namespace Vectarr.Palooza.Context.Configuration
                 .WithMany(x => x.Parts)
                 .HasForeignKey(x => x.BuyerProjectOrderLineId)
                 .OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
+    public class ProcessedStripeEventConfig : IEntityTypeConfiguration<ProcessedStripeEvent>
+    {
+        public void Configure(EntityTypeBuilder<ProcessedStripeEvent> builder)
+        {
+            builder.HasIndex(x => x.EventId).IsUnique();
+            builder.Property(x => x.EventId).IsRequired().HasMaxLength(80);
+            builder.Property(x => x.EventType).IsRequired().HasMaxLength(80);
         }
     }
 }

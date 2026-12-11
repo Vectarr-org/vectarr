@@ -17,6 +17,8 @@ namespace Vectarr.Palooza.Classes.Projects
             "workshopName",
             "unitCost",
             "internalCost",
+            "shopPrice",
+            "buyerAmount",
             "markup",
             "markupPercent",
             "internalNotes",

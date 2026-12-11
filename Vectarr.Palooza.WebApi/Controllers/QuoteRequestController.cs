@@ -113,7 +113,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             var signature = Request.Headers["Stripe-Signature"].ToString();
-            var accepted = _paymentServices.HandleWebhook(json, signature);
+            var accepted = await _paymentServices.HandleWebhook(json, signature);
             return accepted ? Ok() : BadRequest("Invalid Stripe webhook signature.");
         }
 

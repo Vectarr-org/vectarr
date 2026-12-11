@@ -338,7 +338,7 @@
           { "$ref": "#/components/parameters/IfNoneMatch" }
         ],
         "responses": {
-          "200": { "description": "Buyer lot. Bids omit supplier, workshop, unit cost, and markup." },
+          "200": { "description": "Buyer lot. amount is the buyer price. Bids omit the supplier and workshop. estimatedShipping is not added to amount." },
           "304": { "description": "Not modified." },
           "404": { "description": "Missing, or owned by someone else." }
         }

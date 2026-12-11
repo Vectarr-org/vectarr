@@ -37,5 +37,11 @@ namespace Vectarr.Palooza.Classes.Api
 
         public string? WebhookSecret { get; set; }
         public string Currency { get; set; } = "usd";
+
+        /// <summary>Days until a project invoice is due. Used only when an admin finalizes a draft.</summary>
+        public int InvoiceDaysUntilDue { get; set; } = 14;
+
+        /// <summary>Payment methods requested when a project invoice is finalized. Card and US bank transfer when the account supports them.</summary>
+        public List<string> InvoicePaymentMethodTypes { get; set; } = new List<string> { "card", "us_bank_transfer" };
     }
 }

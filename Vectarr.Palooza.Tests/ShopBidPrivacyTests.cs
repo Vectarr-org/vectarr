@@ -108,11 +108,12 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal("shop_required", buyerUpdate.Code);
 
             var stored = await db.BidLotReceivedBids.SingleAsync(row => row.PublicId == bidId);
-            Assert.Equal(40m, stored.Amount);
+            Assert.Equal(40m, stored.UnitCost);
+            Assert.Equal(52m, stored.Amount);
             Assert.Equal(8, stored.LeadDays);
             Assert.Equal(5m, stored.EstimatedShipping);
             Assert.Equal(BidLotBidStatuses.Received, stored.Status);
-            Assert.Equal(40m, stored.Amount + 0m);
+            Assert.Equal(52m, stored.Amount + 0m);
         }
 
         private static BidLotService Service(VectarrPostgresDBContext db)

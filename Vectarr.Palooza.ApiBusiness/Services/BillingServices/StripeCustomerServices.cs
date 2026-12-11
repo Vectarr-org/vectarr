@@ -31,6 +31,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BillingServices
         /// <summary>
         /// Stripe customer id of the signed in user. Null for guests, or when none exists yet and createIfMissing is false.
         /// </summary>
+        /// <summary>Stripe customer for a buyer identity. Used by project invoices. The signed-in user is not required.</summary>
+        public async Task<string> GetOrCreateCustomerId(int identityId, string? email, string? name)
+        {
+            var id = await ResolveCustomerId(identityId, email, string.IsNullOrWhiteSpace(name) ? null : name.Trim(), createIfMissing: true);
+            return id ?? throw new ErrorValidationException("Could not reach the payment provider. Please try again in a moment.");
+        }
+
         public async Task<string?> GetCurrentCustomerId(bool createIfMissing)
         {
             if (!IsSignedIn)
@@ -39,7 +46,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BillingServices
             }
 
             var identity = _unitOfWork.Identity;
-            var identityIdText = identity.Id.ToString(CultureInfo.InvariantCulture);
+            var name = string.Join(" ", new[] { identity.FirstName, identity.LastName }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
+            var email = string.IsNullOrWhiteSpace(identity.EmailAddress) ? _unitOfWork.CurrentUser.Email : identity.EmailAddress.Trim();
+            return await ResolveCustomerId(identity.Id, email, string.IsNullOrEmpty(name) ? null : name, createIfMissing);
+        }
+
+        private async Task<string?> ResolveCustomerId(int identityId, string? email, string? name, bool createIfMissing)
+        {
+            var identityIdText = identityId.ToString(CultureInfo.InvariantCulture);
             var customers = new Stripe.CustomerService(_stripe.CreateClient());
 
             try
@@ -56,9 +70,6 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BillingServices
                     return existing?.Id;
                 }
 
-                var email = string.IsNullOrWhiteSpace(identity.EmailAddress) ? _unitOfWork.CurrentUser.Email : identity.EmailAddress.Trim();
-                var name = string.Join(" ", new[] { identity.FirstName, identity.LastName }.Where(s => !string.IsNullOrWhiteSpace(s))).Trim();
-
                 var created = await customers.CreateAsync(new Stripe.CustomerCreateOptions
                 {
                     Email = email,
@@ -71,12 +82,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BillingServices
                     IdempotencyKey = "vectarr-customer-" + identityIdText
                 });
 
-                _logger.LogInformation("Created Stripe customer {CustomerId} for identity {IdentityId}.", created.Id, identity.Id);
+                _logger.LogInformation("Created Stripe customer {CustomerId} for identity {IdentityId}.", created.Id, identityId);
                 return created.Id;
             }
             catch (Stripe.StripeException ex)
             {
-                _logger.LogError(ex, "Could not resolve the Stripe customer for identity {IdentityId}.", identity.Id);
+                _logger.LogError(ex, "Could not resolve the Stripe customer for identity {IdentityId}.", identityId);
                 throw new ErrorValidationException("Could not reach the payment provider. Please try again in a moment.");
             }
         }
