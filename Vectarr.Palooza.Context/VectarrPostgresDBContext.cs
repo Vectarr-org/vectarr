@@ -23,6 +23,8 @@ namespace Vectarr.Palooza.Context
         public DbSet<ContactFlag> ContactFlags { get; set; } = null!;
         public DbSet<ModerationAudit> ModerationAudits { get; set; } = null!;
         public DbSet<AccountBan> AccountBans { get; set; } = null!;
+        public DbSet<PackageUpload> PackageUploads { get; set; } = null!;
+        public DbSet<PackageUploadAlert> PackageUploadAlerts { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {

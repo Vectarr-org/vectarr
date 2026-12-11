@@ -169,6 +169,7 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<ContactModerationService>();
             services.AddScoped<PartQaService>();
             services.AddScoped<BidLotService>();
+            services.AddScoped<PackageUploadService>();
             services.AddScoped<BuyerApiKeyService>();
             services.AddScoped<IWebhookDns, DnsWebhookResolver>();
             services.AddHttpClient<IWebhookHttpSender, HttpWebhookSender>()

@@ -11,6 +11,9 @@ namespace Vectarr.Palooza.Classes.BidLots
         public const string Keys = "api/buyer/api-keys";
         public const string PublicLots = "api/public/bid-lots";
         public const string AdminLots = "api/admin/bid-lots";
+        public const string PackageUploads = "api/package-uploads";
+        public const string AdminPackageUploads = "api/admin/package-uploads";
+        public const string AdminPackageAlerts = "api/admin/package-upload-alerts";
         public const string BuyerPolicy = "BuyerRfq";
         public const string RateLimitPolicy = "BuyerApi";
     }

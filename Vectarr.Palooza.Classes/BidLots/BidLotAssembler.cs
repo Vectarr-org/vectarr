@@ -10,6 +10,8 @@ namespace Vectarr.Palooza.Classes.BidLots
         {
             public List<BidLotManifestDocument> Lots { get; set; } = [];
             public List<BidLotPartMatch> PartMatches { get; set; } = [];
+            public List<BidLotReferenceMatch> ReferenceMatches { get; set; } = [];
+            public List<BidLotCatalogRow> CatalogRows { get; set; } = [];
             public List<BidLotIssue> Issues { get; set; } = [];
             public string? RequestHash { get; set; }
             public bool HasErrors => Issues.Exists(issue => issue.Severity == BidLotIssueSeverity.Error);
@@ -21,11 +23,13 @@ namespace Vectarr.Palooza.Classes.BidLots
             string? catalogText,
             string? lotJsonText,
             BidLotManifestDocument? formDefaults,
-            IReadOnlyList<BidLotIncomingFile> files)
+            IReadOnlyList<BidLotIncomingFile> files,
+            string? alternateManifestText = null)
         {
             var result = new Result();
             var parsed = BidLotManifestParser.Parse(manifestText, manifestFormat);
             result.Issues.AddRange(parsed.Issues);
+            NoteManifestConflict(manifestFormat, alternateManifestText, parsed, result.Issues);
 
             if (!string.IsNullOrWhiteSpace(catalogText))
             {
@@ -84,6 +88,25 @@ namespace Vectarr.Palooza.Classes.BidLots
                     Parts = parts,
                     ReferenceFiles = catalogRow?.ReferenceFiles.ToList() ?? []
                 };
+                foreach (var part in parts)
+                {
+                    foreach (var file in part.ReferenceFiles)
+                    {
+                        if (!document.ReferenceFiles.Contains(file, StringComparer.OrdinalIgnoreCase))
+                        {
+                            document.ReferenceFiles.Add(file);
+                        }
+                    }
+                }
+
+                var finishing = IsFinishing(document.Kind);
+                if (finishing)
+                {
+                    foreach (var part in parts)
+                    {
+                        part.FinishingOnly = true;
+                    }
+                }
                 if (string.IsNullOrWhiteSpace(document.Name))
                 {
                     document.Name = string.IsNullOrWhiteSpace(group.Key) ? null : group.Key;
@@ -112,12 +135,81 @@ namespace Vectarr.Palooza.Classes.BidLots
                 result.Lots.Add(document);
             }
 
+            result.CatalogRows = parsed.CatalogRows;
             var matchParts = result.Lots.SelectMany(lot => lot.Parts).ToList();
-            var matched = BidLotFileMatcher.Match(matchParts, files);
+            var references = result.Lots
+                .Select(lot => new BidLotReferenceRequest
+                {
+                    LotKey = string.IsNullOrWhiteSpace(lot.ClientReference) ? (lot.Name ?? "") : lot.ClientReference,
+                    Files = lot.ReferenceFiles
+                })
+                .ToList();
+            var matched = BidLotFileMatcher.Match(matchParts, files, references);
             result.Issues.AddRange(matched.Issues);
             result.PartMatches = matched.Parts;
+            result.ReferenceMatches = matched.ReferenceMatches;
             result.RequestHash = BidLotRequestHasher.Hash(result.Lots, files);
             return result;
+        }
+
+        private static void NoteManifestConflict(string? manifestFormat, string? alternateManifestText, BidLotManifestParseResult primary, List<BidLotIssue> issues)
+        {
+            if (string.IsNullOrWhiteSpace(alternateManifestText))
+            {
+                return;
+            }
+
+            var format = (manifestFormat ?? "").Trim().ToLowerInvariant();
+            if (format is not ("csv" or ".csv" or "tsv" or ".tsv"))
+            {
+                return;
+            }
+
+            var json = BidLotManifestParser.Parse(alternateManifestText, "json", requireParts: false);
+            if (json.Document.Parts.Count == 0)
+            {
+                if (json.HasErrors)
+                {
+                    issues.Add(new BidLotIssue
+                    {
+                        Severity = BidLotIssueSeverity.Warning,
+                        Code = BidLotIssueCode.ManifestConflict,
+                        Message = "The zip contains both a CSV manifest and a JSON manifest. The CSV was used. The JSON could not be read."
+                    });
+                }
+
+                return;
+            }
+
+            if (!string.Equals(Fingerprint(primary.Document.Parts), Fingerprint(json.Document.Parts), StringComparison.Ordinal))
+            {
+                issues.Add(new BidLotIssue
+                {
+                    Severity = BidLotIssueSeverity.Warning,
+                    Code = BidLotIssueCode.ManifestConflict,
+                    Message = "The zip contains both manifest.csv and manifest.json and they list different parts. manifest.csv was used."
+                });
+            }
+        }
+
+        private static string Fingerprint(IEnumerable<BidLotManifestPart> parts)
+        {
+            return string.Join("\n", parts
+                .Select(part => (part.LotKey ?? "") + "|" + (part.PartNumber ?? "") + "|" + (part.Quantity?.ToString() ?? "") + "|"
+                    + string.Join(";", part.Files.OrderBy(file => file, StringComparer.OrdinalIgnoreCase)))
+                .OrderBy(line => line, StringComparer.OrdinalIgnoreCase));
+        }
+
+        private static bool IsFinishing(string? kind)
+        {
+            if (string.IsNullOrWhiteSpace(kind))
+            {
+                return false;
+            }
+
+            var trimmed = kind.Trim();
+            return trimmed.Equals("finishing", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("finish", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ApplyCatalog(BidLotManifestParseResult parsed, BidLotManifestParseResult catalog, List<BidLotIssue> issues)
@@ -186,21 +278,17 @@ namespace Vectarr.Palooza.Classes.BidLots
                     }
                 }
 
-                var target = parts[0];
-                target.LotName ??= row.Name;
-                foreach (var file in row.ReferenceFiles)
-                {
-                    if (!target.ReferenceFiles.Contains(file, StringComparer.OrdinalIgnoreCase))
-                    {
-                        target.ReferenceFiles.Add(file);
-                    }
-                }
-
+                parts[0].LotName ??= row.Name;
                 parsed.Document.Name ??= row.Name;
                 if (parsed.CatalogRows.All(existing => !string.Equals(existing.LotKey, row.LotKey, StringComparison.OrdinalIgnoreCase)))
                 {
                     parsed.CatalogRows.Add(row);
                 }
+            }
+
+            if (catalog.CatalogRows.Count == 0)
+            {
+                return;
             }
 
             foreach (var group in parsed.Document.Parts.GroupBy(part => part.LotKey, StringComparer.OrdinalIgnoreCase))
@@ -209,6 +297,16 @@ namespace Vectarr.Palooza.Classes.BidLots
                     string.Equals(item.LotKey, group.Key, StringComparison.OrdinalIgnoreCase));
                 if (row == null)
                 {
+                    if (!string.IsNullOrWhiteSpace(group.Key))
+                    {
+                        issues.Add(new BidLotIssue
+                        {
+                            Severity = BidLotIssueSeverity.Warning,
+                            Code = BidLotIssueCode.Catalog,
+                            Message = "The manifest has lot \"" + group.Key + "\" and lots.csv has no row for it."
+                        });
+                    }
+
                     continue;
                 }
 

@@ -53,7 +53,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
 
             using var reader = new StreamReader(Request.Body, Encoding.UTF8);
             var json = await reader.ReadToEndAsync(cancellationToken);
-            return await Submit(owner.IdentityId, json, "json", null, null, FormDefaults(), [], false, "POST /api/bid-lots", cancellationToken);
+            return await Submit(owner.IdentityId, json, "json", null, null, null, FormDefaults(), [], false, "POST /api/bid-lots", cancellationToken);
         }
 
         /// <summary>
@@ -313,7 +313,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             var format = Path.GetExtension(manifest!.FileName).TrimStart('.').ToLowerInvariant();
-            return await Submit(owner.IdentityId, manifestText, format, null, null, FormDefaults(), uploads, dryRun, "POST /api/bid-lots/bulk", cancellationToken);
+            return await Submit(owner.IdentityId, manifestText, format, null, null, null, FormDefaults(), uploads, dryRun, "POST /api/bid-lots/bulk", cancellationToken);
         }
 
         private async Task<IActionResult> SubmitZip(int identityId, IFormFile archive, bool dryRun, CancellationToken cancellationToken)
@@ -372,6 +372,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
                     inspection.ManifestFormat,
                     inspection.LotsCatalogText,
                     inspection.LotJsonText,
+                    inspection.AlternateManifestText,
                     FormDefaults(),
                     uploads,
                     dryRun,
@@ -393,6 +394,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
             string? format,
             string? catalog,
             string? lotJson,
+            string? alternateManifest,
             BidLotManifestDocument defaults,
             IReadOnlyList<BidLotSubmitFile> files,
             bool dryRun,
@@ -414,6 +416,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 ManifestFormat = format,
                 CatalogText = catalog,
                 LotJsonText = lotJson,
+                AlternateManifestText = alternateManifest,
                 FormDefaults = defaults,
                 Files = files
             }, cancellationToken);
