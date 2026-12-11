@@ -116,7 +116,40 @@ namespace Vectarr.Palooza.Classes.BidLots
         public List<BidLotIssue> Issues { get; set; } = [];
     }
 
-    /// <summary>Buyer-visible bid. Internal supplier and cost fields are not on this type.</summary>
+    /// <summary>
+    /// What the bidding shop gets back. Public part fields plus that shop's own bids.
+    /// No other shop's price, lead time, notes, or estimated shipping, and no buyer postal code or identity.
+    /// </summary>
+    public sealed class ShopOwnBid
+    {
+        public Guid Id { get; set; }
+        public string Status { get; set; } = BidLotBidStatuses.Received;
+        public decimal? Amount { get; set; }
+        public string? Currency { get; set; }
+        public int? LeadTimeDays { get; set; }
+        /// <summary>Estimated shipping quoted by this shop. Display only. Not added to <see cref="Amount"/>.</summary>
+        public decimal? EstimatedShipping { get; set; }
+        public string? Notes { get; set; }
+        public DateTime ReceivedAt { get; set; }
+    }
+
+    public sealed class ShopBidView
+    {
+        public string PartId { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string PartNumber { get; set; } = "";
+        public string Process { get; set; } = "";
+        public string ProcessKind { get; set; } = "";
+        public string Material { get; set; } = "";
+        public int Quantity { get; set; }
+        public string City { get; set; } = "";
+        public string State { get; set; } = "";
+        public string Country { get; set; } = "";
+        public string Status { get; set; } = "";
+        public List<ShopOwnBid> Bids { get; set; } = [];
+    }
+
+    /// <summary>Buyer-visible bid. No shop name, workshop id, or supplier identity.</summary>
     public sealed class BidLotBidBuyerModel
     {
         public Guid Id { get; set; }
