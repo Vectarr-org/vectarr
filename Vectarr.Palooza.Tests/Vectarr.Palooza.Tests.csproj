@@ -8,13 +8,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.9" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Vectarr.Palooza.ApiBusiness\Vectarr.Palooza.ApiBusiness.csproj" />
     <ProjectReference Include="..\Vectarr.Palooza.Classes\Vectarr.Palooza.Classes.csproj" />
+    <ProjectReference Include="..\Vectarr.Palooza.Context\Vectarr.Palooza.Context.csproj" />
     <ProjectReference Include="..\Vectarr.Palooza.CoreClasses\Vectarr.Palooza.CoreClasses.csproj" />
   </ItemGroup>
 

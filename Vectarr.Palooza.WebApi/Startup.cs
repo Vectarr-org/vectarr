@@ -25,6 +25,7 @@ using Vectarr.Palooza.ApiBusiness.Services.BlogServices;
 using Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices;
 using Vectarr.Palooza.ApiBusiness.Services.BillingServices;
 using Vectarr.Palooza.ApiBusiness.Services.Metrics;
+using Vectarr.Palooza.ApiBusiness.Services.Projects;
 
 namespace Vectarr.Palooza.WebApi
 {
@@ -114,6 +115,9 @@ namespace Vectarr.Palooza.WebApi
             // Cookie-free first-party funnel counters (daily aggregates only)
             services.AddScoped<SiteFunnelService>();
 
+            // Customer project pages (admin BOM + anonymous share link)
+            services.AddScoped<ProjectService>();
+
             services.AddDefaultIdentity<UserAccount>(options => options.SignIn.RequireConfirmedAccount = false)
              .AddRoles<Model.IdentityRole>()  // <-- Add this line to enable role support
              .AddEntityFrameworkStores<VectarrPostgresDBContext>();
@@ -122,13 +126,16 @@ namespace Vectarr.Palooza.WebApi
 
             services.AddCors(options =>
             {
+                // AllowAnyOrigin already includes the vectarr.com storefront
+                // (https://vectarr.com and https://www.vectarr.com) and local Angular dev servers.
+                // ETag is exposed so the public project page can poll with If-None-Match.
                 options.AddPolicy("AllowAllOrigins",
                     builder =>
                     {
                         builder.AllowAnyOrigin()
                                .AllowAnyHeader()
                                .AllowAnyMethod()
-                               .WithExposedHeaders("Content-Disposition");
+                               .WithExposedHeaders("Content-Disposition", "ETag");
                     });
             });
 
