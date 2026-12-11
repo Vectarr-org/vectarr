@@ -141,7 +141,7 @@ namespace Vectarr.Palooza.Tests
             }, CancellationToken.None);
             var asked = await qa.AskAsync(partId, shop, workshopId, "What is the tolerance?", CancellationToken.None);
             var answered = await qa.AnswerAsync(partId, Guid.NewGuid(), shop, "No", CancellationToken.None);
-            var bid = await lots.PlaceBidAsync(shop, key.PublicId, partId, 12, "two weeks", workshopId, CancellationToken.None);
+            var bid = await lots.PlaceBidAsync(shop, key.PublicId, partId, 12, "two weeks", CancellationToken.None);
             Assert.Equal(403, upload.StatusCode);
             Assert.Equal("account_banned", upload.Code);
             Assert.Equal(403, asked.StatusCode);
