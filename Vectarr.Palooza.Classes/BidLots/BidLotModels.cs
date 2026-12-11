@@ -123,7 +123,12 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string Status { get; set; } = BidLotBidStatuses.Received;
         public decimal? Amount { get; set; }
         public string? Currency { get; set; }
+        /// <summary>Lead time in days. Separate from price.</summary>
+        public int? LeadTimeDays { get; set; }
+        /// <summary>Same value as <see cref="LeadTimeDays"/>. Kept so earlier clients still read leadDays.</summary>
         public int? LeadDays { get; set; }
+        /// <summary>Estimated shipping quoted by the shop. Display only. Not added to <see cref="Amount"/>.</summary>
+        public decimal? EstimatedShipping { get; set; }
         public string? Notes { get; set; }
         public DateTime ReceivedAt { get; set; }
     }

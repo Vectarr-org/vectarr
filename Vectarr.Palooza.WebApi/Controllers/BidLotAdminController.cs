@@ -72,7 +72,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
             }
 
-            var bidId = await _lots.RecordReceivedBidAsync(id, partId, body?.Amount, body?.Currency, body?.LeadDays, body?.Notes, cancellationToken);
+            var bidId = await _lots.RecordReceivedBidAsync(id, partId, body?.Amount, body?.Currency, body?.LeadTimeDays ?? body?.LeadDays, body?.Notes, cancellationToken, body?.EstimatedShipping);
             return bidId == null ? NotFound() : Ok(new { id = bidId });
         }
 
@@ -96,7 +96,10 @@ namespace Vectarr.Palooza.WebApi.Controllers
         {
             public decimal? Amount { get; set; }
             public string? Currency { get; set; }
+            public int? LeadTimeDays { get; set; }
             public int? LeadDays { get; set; }
+            /// <summary>Estimated shipping. Display only. Not added to amount.</summary>
+            public decimal? EstimatedShipping { get; set; }
             public string? Notes { get; set; }
         }
     }

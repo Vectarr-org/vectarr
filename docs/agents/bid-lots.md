@@ -112,7 +112,11 @@ Each POST has `X-Vectarr-Signature: t=<unix seconds>,v1=<hex>` and `X-Vectarr-Ti
 
 Failed deliveries retry after 1 minute, 5 minutes, 30 minutes, and 2 hours, then stop. `GET /api/buyer/webhooks/{id}/deliveries` is the log. `POST /api/buyer/webhooks/{id}/ping` sends a test event immediately. `POST /api/buyer/webhooks/{id}/revoke` disables the hook.
 
-A buyer accepts a bid with `POST /api/bid-lots/{lotId}/parts/{partId}/bids/{bidId}/accept`. An admin records a received bid with `POST /api/admin/bid-lots/{lotId}/parts/{partId}/bids` and `{ "amount": 40, "currency": "usd", "leadDays": 12, "notes": "Quoted as drawn" }`. That payload does not include a supplier name.
+A buyer accepts a bid with `POST /api/bid-lots/{lotId}/parts/{partId}/bids/{bidId}/accept`. An admin records a received bid with `POST /api/admin/bid-lots/{lotId}/parts/{partId}/bids` and `{ "amount": 40, "currency": "usd", "leadTimeDays": 12, "estimatedShipping": 15, "notes": "Quoted as drawn" }`. That payload does not include a supplier name.
+
+`amount` is the price. `leadTimeDays` is the lead time. `estimatedShipping` is the shop's estimated shipping and is display only. It is not added to `amount`, charged totals, checkout, or `dueToday`. Null is allowed. A shop sends the same fields on `POST /api/bid-lots/parts/{partId}/bids` and `PUT /api/bid-lots/parts/{partId}/bids/{bidId}`, with a JWT or an API key. `leadDays` is still accepted on write and is the same number as `leadTimeDays`.
+
+On a classic job bid, estimated shipping is the existing `Bid.Shipping` column, returned as `estimatedShipping`. That column is not recalculated and is not added into the price.
 
 ## Email
 

@@ -76,6 +76,34 @@ namespace Vectarr.Palooza.Tests
         }
 
         [Fact]
+        public async Task AContactMatchDoesNotBanAndABanRequiresTheAdminEndpointReason()
+        {
+            await using var db = NewDb();
+            var owner = await Identity(db, "buyer@example.com");
+            var shop = await Identity(db, "shop@example.com");
+            var admin = await Identity(db, "admin@example.com");
+            var partId = await SeedPart(db, owner);
+            var moderation = new ContactModerationService(db);
+            var qa = new PartQaService(db, NullLogger<PartQaService>.Instance, moderation: moderation);
+            var asked = await qa.AskAsync(partId, shop, 4, "Email shop@example.com or call +91 98765 43210", CancellationToken.None);
+            Assert.Equal(201, asked.StatusCode);
+            Assert.Equal("underReview", asked.Question!.ReviewStatus);
+            Assert.Equal(0, await db.AccountBans.CountAsync());
+
+            var missingReason = await moderation.BanUserAsync(true, admin, shop, "  ", CancellationToken.None);
+            Assert.Equal(400, missingReason.StatusCode);
+            Assert.Equal("reason_required", missingReason.Code);
+            var notAdmin = await moderation.BanUserAsync(false, admin, shop, "Repeated contact attempts", CancellationToken.None);
+            Assert.Equal(403, notAdmin.StatusCode);
+            Assert.Equal(0, await db.AccountBans.CountAsync());
+            Assert.Equal(0, await db.ModerationAudits.CountAsync(row => row.Action == "banUser"));
+
+            var banned = await moderation.BanUserAsync(true, admin, shop, "Repeated contact attempts", CancellationToken.None);
+            Assert.Equal(204, banned.StatusCode);
+            Assert.Equal(1, await db.AccountBans.CountAsync(row => row.IdentityId == shop && row.LiftedAt == null && row.Reason == "Repeated contact attempts"));
+        }
+
+        [Fact]
         public async Task ABanBlocksWritesAndLeavesPublishedPartsAndAwardedBids()
         {
             await using var db = NewDb();

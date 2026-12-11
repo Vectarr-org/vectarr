@@ -365,7 +365,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
         }
 
-        public async Task<Guid?> RecordReceivedBidAsync(Guid lotId, Guid partId, decimal? amount, string? currency, int? leadDays, string? notes, CancellationToken cancellationToken)
+        public async Task<Guid?> RecordReceivedBidAsync(Guid lotId, Guid partId, decimal? amount, string? currency, int? leadDays, string? notes, CancellationToken cancellationToken, decimal? estimatedShipping = null)
         {
             var lot = await WithChildren(_db.BidLots).FirstOrDefaultAsync(row => row.PublicId == lotId && !row.IsRemoved, cancellationToken);
             var part = lot?.Parts.FirstOrDefault(row => row.PublicId == partId && !row.IsRemoved);
@@ -381,6 +381,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 Amount = amount,
                 Currency = currency,
                 LeadDays = leadDays,
+                EstimatedShipping = estimatedShipping,
                 Notes = notes,
                 ReceivedAt = DateTime.UtcNow
             };
@@ -402,7 +403,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                     bidId = bid.PublicId,
                     amount,
                     currency,
-                    leadDays
+                    leadTimeDays = leadDays,
+                    estimatedShipping
                 }, cancellationToken);
             }
 
@@ -465,7 +467,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             return true;
         }
 
-        public async Task<BidLotCommandResult> PlaceBidAsync(int shopIdentityId, Guid? apiKeyId, Guid partId, decimal? amount, string? notes, int? workshopId, CancellationToken cancellationToken)
+        public async Task<BidLotCommandResult> PlaceBidAsync(int shopIdentityId, Guid? apiKeyId, Guid partId, decimal? amount, string? notes, int? workshopId, CancellationToken cancellationToken, int? leadTimeDays = null, decimal? estimatedShipping = null)
         {
             var blocked = await Blocked(shopIdentityId, apiKeyId, cancellationToken);
             if (blocked != null)
@@ -485,6 +487,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 PublicId = Guid.NewGuid(),
                 Status = BidLotBidStatuses.Received,
                 Amount = amount,
+                LeadDays = leadTimeDays,
+                EstimatedShipping = estimatedShipping,
                 Notes = notes,
                 WorkshopId = workshopId,
                 ReceivedAt = DateTime.UtcNow
@@ -512,6 +516,55 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 Message = held ? "Your bid was saved. The note is under review and is not public." : null,
                 Lot = BidLotMapper.ToBuyer(part.BidLot)
             };
+        }
+
+        public async Task<BidLotCommandResult> UpdateBidAsync(int shopIdentityId, Guid? apiKeyId, Guid partId, Guid bidId, decimal? amount, int? leadTimeDays, decimal? estimatedShipping, bool shippingSet, string? notes, int? workshopId, CancellationToken cancellationToken)
+        {
+            var blocked = await Blocked(shopIdentityId, apiKeyId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
+            var part = await _db.BidLotParts.Include(row => row.BidLot).ThenInclude(lot => lot!.Parts).ThenInclude(row => row.Bids)
+                .FirstOrDefaultAsync(row => row.PublicId == partId && !row.IsRemoved, cancellationToken);
+            var bid = part?.Bids.FirstOrDefault(row => row.PublicId == bidId && !row.IsRemoved);
+            if (part?.BidLot == null || bid == null)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            if (bid.WorkshopId != null && workshopId != null && bid.WorkshopId != workshopId)
+            {
+                return new BidLotCommandResult { StatusCode = 403, Message = "Only the shop that placed this bid can update it." };
+            }
+
+            if (amount.HasValue)
+            {
+                bid.Amount = amount;
+            }
+
+            if (leadTimeDays.HasValue)
+            {
+                bid.LeadDays = leadTimeDays;
+            }
+
+            if (shippingSet)
+            {
+                bid.EstimatedShipping = estimatedShipping;
+            }
+
+            if (notes != null)
+            {
+                var held = _moderation != null && await _moderation.HoldAsync("bid", bid.PublicId.ToString("D"), shopIdentityId, apiKeyId, notes, cancellationToken);
+                bid.Notes = held ? null : notes;
+            }
+
+            bid.LastModified = DateTime.UtcNow;
+            part.LastModified = bid.LastModified;
+            part.BidLot.LastModified = bid.LastModified;
+            await _db.SaveChangesAsync(cancellationToken);
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(part.BidLot) };
         }
 
         private async Task<BidLotCommandResult?> Blocked(int identityId, Guid? apiKeyId, CancellationToken cancellationToken)
@@ -839,6 +892,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 Amount = bid.Amount,
                 Currency = bid.Currency,
                 LeadDays = bid.LeadDays,
+                LeadTimeDays = bid.LeadDays,
+                EstimatedShipping = bid.EstimatedShipping,
                 Notes = bid.Notes,
                 ReceivedAt = DateTime.SpecifyKind(bid.ReceivedAt, DateTimeKind.Utc)
             }).ToList();

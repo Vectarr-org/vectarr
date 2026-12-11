@@ -145,13 +145,31 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 return owner.Error;
             }
 
-            var result = await _lots.PlaceBidAsync(owner.IdentityId, null, partId, body?.Amount, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken);
+            var result = await _lots.PlaceBidAsync(owner.IdentityId, ApiKeyId(), partId, body?.Amount, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping);
             if (result.Lot == null)
             {
                 return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
             }
 
             return StatusCode(result.StatusCode, new { code = result.Code, reviewStatus = result.Code == null ? "published" : "underReview", lot = result.Lot });
+        }
+
+        [HttpPut("parts/{partId:guid}/bids/{bidId:guid}")]
+        public async Task<IActionResult> UpdateBid(Guid partId, Guid bidId, [FromBody] ShopBidBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.UpdateBidAsync(owner.IdentityId, ApiKeyId(), partId, bidId, body?.Amount, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping, body != null && body.EstimatedShippingSet, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken);
+            if (result.Lot == null)
+            {
+                return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
+            }
+
+            return Ok(result.Lot);
         }
 
         [HttpPost("parts/{partId:guid}/questions")]
@@ -435,6 +453,11 @@ namespace Vectarr.Palooza.WebApi.Controllers
             };
         }
 
+        private Guid? ApiKeyId()
+        {
+            return Guid.TryParse(User.FindFirst("api_key_id")?.Value, out var keyId) ? keyId : null;
+        }
+
         private (int IdentityId, IActionResult? Error) Owner()
         {
             if (User.FindFirst("error_code")?.Value == OffPlatformContactPolicy.BannedCode)
@@ -496,6 +519,20 @@ namespace Vectarr.Palooza.WebApi.Controllers
         {
             public decimal? Amount { get; set; }
             public string? Notes { get; set; }
+            public int? LeadTimeDays { get; set; }
+            public int? LeadDays { get; set; }
+            private decimal? _estimatedShipping;
+            /// <summary>Estimated shipping. Display only. Not added to amount.</summary>
+            public decimal? EstimatedShipping
+            {
+                get => _estimatedShipping;
+                set
+                {
+                    _estimatedShipping = value;
+                    EstimatedShippingSet = true;
+                }
+            }
+            public bool EstimatedShippingSet { get; private set; }
         }
 
         private IActionResult Qa(PartQaResult result)

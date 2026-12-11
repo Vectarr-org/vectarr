@@ -15,6 +15,8 @@ namespace Vectarr.Palooza.Model
         public string Status { get; set; } = "received";
         public decimal? Amount { get; set; }
         public string? Currency { get; set; }
+        /// <summary>Shop estimate of shipping. Display only. Not added to <see cref="Amount"/>.</summary>
+        public decimal? EstimatedShipping { get; set; }
         public int? LeadDays { get; set; }
         public string? Notes { get; set; }
         public DateTime ReceivedAt { get; set; }

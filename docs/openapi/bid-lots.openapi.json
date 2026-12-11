@@ -404,6 +404,29 @@
         "responses": { "200": { "description": "Updated buyer lot." }, "400": { "description": "Unparseable deadline." }, "404": { "description": "Not your lot." } }
       }
     },
+    "/api/bid-lots/parts/{partId}/bids": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "placePartBid",
+        "summary": "Shop JWT or API key. amount is the price. leadTimeDays is the lead time. estimatedShipping is estimated shipping and is not added to amount. Null estimatedShipping is allowed.",
+        "parameters": [{ "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "amount": 40, "leadTimeDays": 12, "estimatedShipping": 15 } } } },
+        "responses": { "201": { "description": "Bid saved. The lot read model includes leadTimeDays and estimatedShipping on each bid." }, "403": { "description": "account_banned" } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/bids/{bidId}": {
+      "put": {
+        "tags": ["Bid lots"],
+        "operationId": "updatePartBid",
+        "summary": "Shop JWT or API key. Update price, leadTimeDays, or estimated shipping. estimatedShipping is display only.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "estimatedShipping": 22 } } } },
+        "responses": { "200": { "description": "Updated lot. amount is unchanged unless amount was sent." } }
+      }
+    },
     "/api/bid-lots/{id}/parts/{partId}/bids/{bidId}/accept": {
       "post": {
         "tags": ["Bid lots"],
@@ -505,7 +528,8 @@
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "example": { "amount": 40, "currency": "usd", "leadDays": 12, "notes": "Quoted as drawn" } } }
+          "content": { "application/json": { "example": { "amount": 40, "currency": "usd", "leadTimeDays": 12, "estimatedShipping": 15, "notes": "Quoted as drawn" } } },
+        "description": "amount is the price. leadTimeDays is the lead time. estimatedShipping is estimated shipping quoted by the shop and is not added to amount."
         },
         "responses": { "200": { "description": "{ id }" }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown part." } }
       }

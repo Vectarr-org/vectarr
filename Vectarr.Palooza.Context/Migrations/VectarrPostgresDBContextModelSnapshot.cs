@@ -943,6 +943,9 @@ namespace Vectarr.Palooza.Context.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)");
 
+                    b.Property<decimal?>("EstimatedShipping")
+                        .HasColumnType("numeric");
+
                     b.Property<string>("InternalNotes")
                         .HasColumnType("text");
 
