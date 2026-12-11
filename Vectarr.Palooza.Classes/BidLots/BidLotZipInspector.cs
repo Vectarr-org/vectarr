@@ -16,6 +16,10 @@ namespace Vectarr.Palooza.Classes.BidLots
     {
         public string? ManifestText { get; set; }
         public string? ManifestFormat { get; set; }
+        public string? ManifestName { get; set; }
+        /// <summary>Set when a JSON parts manifest is also present. CSV is preferred.</summary>
+        public string? AlternateManifestText { get; set; }
+        public string? AlternateManifestName { get; set; }
         public string? LotsCatalogText { get; set; }
         public string? LotJsonText { get; set; }
         public List<BidLotZipFile> Files { get; set; } = [];
@@ -27,10 +31,8 @@ namespace Vectarr.Palooza.Classes.BidLots
     /// </summary>
     public static class BidLotZipInspector
     {
-        private static readonly string[] ManifestNames =
-        [
-            "manifest.json", "manifest.csv", "bid-lot.json", "bid-lot.csv", "parts.csv", "bom.csv"
-        ];
+        private static readonly string[] CsvManifestNames = ["manifest.csv", "parts.csv", "bid-lot.csv", "bom.csv"];
+        private static readonly string[] JsonManifestNames = ["manifest.json", "bid-lot.json"];
 
         public static BidLotZipInspection Read(Stream stream)
         {
@@ -84,27 +86,30 @@ namespace Vectarr.Palooza.Classes.BidLots
                 {
                     if (!TryReadText(lotsEntry, out var lotsText, out var lotsError))
                     {
-                        inspection.Issues.Add(Archive(lotsError!));
+                        inspection.Issues.Add(Unreadable("lots.csv", lotsError!));
                         return inspection;
                     }
 
                     inspection.LotsCatalogText = lotsText;
                 }
 
-                string? manifestName = null;
-                ZipArchiveEntry? manifestEntry = null;
-                foreach (var candidate in ManifestNames)
+                var csvEntry = FindNamed(textEntries, CsvManifestNames);
+                var jsonEntry = FindNamed(textEntries, JsonManifestNames);
+                ZipArchiveEntry? manifestEntry = csvEntry ?? jsonEntry;
+                string? manifestName = manifestEntry == null ? null : Path.GetFileName(RelativePathOf(manifestEntry));
+                if (csvEntry != null && jsonEntry != null)
                 {
-                    var entry = textEntries.FirstOrDefault(item =>
-                        string.Equals(Path.GetFileName(RelativePathOf(item)), candidate, StringComparison.OrdinalIgnoreCase));
-                    if (entry == null)
+                    manifestEntry = csvEntry;
+                    manifestName = Path.GetFileName(RelativePathOf(csvEntry));
+                    if (!TryReadText(jsonEntry, out var jsonText, out var jsonError))
                     {
-                        continue;
+                        inspection.Issues.Add(Unreadable(Path.GetFileName(RelativePathOf(jsonEntry)) ?? jsonEntry.FullName, jsonError!));
                     }
-
-                    manifestEntry = entry;
-                    manifestName = Path.GetFileName(RelativePathOf(entry));
-                    break;
+                    else
+                    {
+                        inspection.AlternateManifestText = jsonText;
+                        inspection.AlternateManifestName = Path.GetFileName(RelativePathOf(jsonEntry));
+                    }
                 }
 
                 if (manifestEntry == null)
@@ -137,11 +142,12 @@ namespace Vectarr.Palooza.Classes.BidLots
                 {
                     if (!TryReadText(manifestEntry, out var text, out var error))
                     {
-                        inspection.Issues.Add(Archive(error!));
+                        inspection.Issues.Add(Unreadable(manifestName, error!));
                         return inspection;
                     }
 
                     inspection.ManifestText = text;
+                    inspection.ManifestName = manifestName;
                     inspection.ManifestFormat = Path.GetExtension(manifestName).TrimStart('.').ToLowerInvariant();
                 }
 
@@ -151,7 +157,7 @@ namespace Vectarr.Palooza.Classes.BidLots
                 {
                     if (!TryReadText(lotEntry, out var lotText, out var error))
                     {
-                        inspection.Issues.Add(Archive(error!));
+                        inspection.Issues.Add(Unreadable("lot.json", error!));
                         return inspection;
                     }
 
@@ -178,6 +184,12 @@ namespace Vectarr.Palooza.Classes.BidLots
                         continue;
                     }
 
+                    if (inspection.AlternateManifestName != null
+                        && string.Equals(baseName, inspection.AlternateManifestName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
                     if (baseName.Equals("lots.csv", StringComparison.OrdinalIgnoreCase)
                         || baseName.Equals("lot.json", StringComparison.OrdinalIgnoreCase))
                     {
@@ -186,8 +198,8 @@ namespace Vectarr.Palooza.Classes.BidLots
 
                     if (!TryHash(entry, out var hash, out var length, out var error))
                     {
-                        inspection.Issues.Add(Archive(error!));
-                        return inspection;
+                        inspection.Issues.Add(Unreadable(name, error!));
+                        continue;
                     }
 
                     inspection.Files.Add(new BidLotZipFile
@@ -343,6 +355,21 @@ namespace Vectarr.Palooza.Classes.BidLots
             return true;
         }
 
+        private static ZipArchiveEntry? FindNamed(IEnumerable<ZipArchiveEntry> entries, IReadOnlyList<string> names)
+        {
+            foreach (var candidate in names)
+            {
+                var entry = entries.FirstOrDefault(item =>
+                    string.Equals(Path.GetFileName(RelativePathOf(item)), candidate, StringComparison.OrdinalIgnoreCase));
+                if (entry != null)
+                {
+                    return entry;
+                }
+            }
+
+            return null;
+        }
+
         private static bool IsSkippable(ZipArchiveEntry entry)
         {
             if (string.IsNullOrEmpty(entry.Name) || entry.FullName.EndsWith('/'))
@@ -378,6 +405,17 @@ namespace Vectarr.Palooza.Classes.BidLots
             {
                 Severity = BidLotIssueSeverity.Error,
                 Code = BidLotIssueCode.Archive,
+                Message = message
+            };
+        }
+
+        private static BidLotIssue Unreadable(string file, string message)
+        {
+            return new BidLotIssue
+            {
+                Severity = BidLotIssueSeverity.Error,
+                Code = BidLotIssueCode.Unreadable,
+                File = file,
                 Message = message
             };
         }

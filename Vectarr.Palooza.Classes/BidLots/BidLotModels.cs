@@ -41,6 +41,8 @@ namespace Vectarr.Palooza.Classes.BidLots
         public List<string> Files { get; set; } = [];
         public List<string> ReferenceFiles { get; set; } = [];
         public DateTime? BidDeadline { get; set; }
+        /// <summary>Set when the lot is finishing-only and is not expected to include CAD.</summary>
+        public bool FinishingOnly { get; set; }
 
         public string LotKey => !string.IsNullOrWhiteSpace(LotId) ? LotId.Trim() : (LotName ?? "").Trim();
     }
@@ -110,9 +112,22 @@ namespace Vectarr.Palooza.Classes.BidLots
         public List<BidLotIncomingFile> Files { get; set; } = [];
     }
 
+    public sealed class BidLotReferenceRequest
+    {
+        public string LotKey { get; set; } = "";
+        public List<string> Files { get; set; } = [];
+    }
+
+    public sealed class BidLotReferenceMatch
+    {
+        public string LotKey { get; set; } = "";
+        public List<BidLotIncomingFile> Files { get; set; } = [];
+    }
+
     public sealed class BidLotMatchResult
     {
         public List<BidLotPartMatch> Parts { get; set; } = [];
+        public List<BidLotReferenceMatch> ReferenceMatches { get; set; } = [];
         public List<BidLotIssue> Issues { get; set; } = [];
     }
 
@@ -299,8 +314,12 @@ namespace Vectarr.Palooza.Classes.BidLots
 
     public sealed class BidLotBulkSummary
     {
+        public int LotCount { get; set; }
         public int PartCount { get; set; }
+        public int PieceCount { get; set; }
         public int MatchedFileCount { get; set; }
+        public int PartFileCount { get; set; }
+        public int ReferenceFileCount { get; set; }
         public int ErrorCount { get; set; }
         public int WarningCount { get; set; }
     }

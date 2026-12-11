@@ -16,7 +16,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public const int MaxNameLength = 200;
         public const int MaxDescriptionLength = 2000;
         public const int MaxPartNumberLength = 80;
-        public const int MaxMaterialLength = 120;
+        public const int MaxMaterialLength = 500;
         public const int MaxProcessLength = 120;
         public const int MaxFinishLength = 500;
         public const int MaxNotesLength = 32000;

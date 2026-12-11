@@ -5,14 +5,15 @@ namespace Vectarr.Palooza.Classes.BidLots
     /// </summary>
     public static class BidLotStatuses
     {
+        public const string Draft = "draft";
         public const string Open = "open";
         public const string BidsReceived = "bidsReceived";
         public const string Closed = "closed";
         public const string Cancelled = "cancelled";
         public const string Awarded = "awarded";
 
-        public static readonly string[] LotStored = [Open, Closed, Cancelled];
-        public static readonly string[] PartStored = [Open, Closed, Cancelled, Awarded];
+        public static readonly string[] LotStored = [Draft, Open, Closed, Cancelled];
+        public static readonly string[] PartStored = [Draft, Open, Closed, Cancelled, Awarded];
 
         /// <summary>
         /// A stored "open" lot or part reads as "bidsReceived" once a buyer-visible bid exists.
@@ -60,5 +61,28 @@ namespace Vectarr.Palooza.Classes.BidLots
         public const string IgnoredFile = "ignoredFile";
         public const string AmbiguousFile = "ambiguousFile";
         public const string Catalog = "catalog";
+        public const string ManifestConflict = "manifestConflict";
+        public const string BadMaterial = "badMaterial";
+        public const string Unreadable = "unreadableFile";
+    }
+
+    public static class PackageUploadStatuses
+    {
+        public const string Draft = "draft";
+        public const string Published = "published";
+    }
+
+    public static class PackageUploadOutcomes
+    {
+        public const string Pending = "pending";
+        public const string Valid = "valid";
+        public const string ValidWithWarnings = "validWithWarnings";
+        public const string Invalid = "invalid";
+    }
+
+    public static class PackageUploadAlertStatuses
+    {
+        public const string Open = "open";
+        public const string Acknowledged = "acknowledged";
     }
 }

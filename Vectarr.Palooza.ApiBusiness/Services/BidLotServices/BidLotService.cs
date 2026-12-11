@@ -27,6 +27,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         public string? ManifestFormat { get; init; }
         public string? CatalogText { get; init; }
         public string? LotJsonText { get; init; }
+        public string? AlternateManifestText { get; init; }
+        public string LotStatus { get; init; } = BidLotStatuses.Open;
         public BidLotManifestDocument? FormDefaults { get; init; }
         public IReadOnlyList<BidLotSubmitFile> Files { get; init; } = [];
     }
@@ -89,7 +91,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 request.CatalogText,
                 request.LotJsonText,
                 request.FormDefaults,
-                incoming);
+                incoming,
+                request.AlternateManifestText);
             var bulk = Report(assembly, request.DryRun);
 
             if (!request.DryRun && !string.IsNullOrEmpty(request.IdempotencyKey))
@@ -832,7 +835,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 ReferenceNumber = await NextReferenceAsync(cancellationToken),
                 ClientReference = document.ClientReference,
                 Name = document.Name ?? "Bid lot",
-                Status = BidLotStatuses.Open,
+                Status = string.IsNullOrWhiteSpace(request.LotStatus) ? BidLotStatuses.Open : request.LotStatus,
                 Notes = document.Notes,
                 Kind = document.Kind,
                 Process = document.Process,
@@ -868,7 +871,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                     QtyPerCart = partDocument.QtyPerCart,
                     Requirements = partDocument.Requirements,
                     Notes = partDocument.Notes,
-                    Status = BidLotStatuses.Open,
+                    Status = string.IsNullOrWhiteSpace(request.LotStatus) ? BidLotStatuses.Open : request.LotStatus,
                     City = partDocument.ShipTo?.City,
                     State = partDocument.ShipTo?.State,
                     PostalCode = partDocument.ShipTo?.PostalCode,
@@ -881,21 +884,25 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 {
                     foreach (var file in match.Files)
                     {
-                        if (document.ReferenceFiles.Contains(file.RelativePath, StringComparer.OrdinalIgnoreCase))
-                        {
-                            if (lot.ReferenceFiles.All(existing => !string.Equals(existing.FileName, file.RelativePath, StringComparison.OrdinalIgnoreCase)))
-                            {
-                                lot.ReferenceFiles.Add(await StoreFileAsync(request, file, cancellationToken));
-                            }
-
-                            continue;
-                        }
-
                         part.Files.Add(await StoreFileAsync(request, file, cancellationToken));
                     }
                 }
 
                 lot.Parts.Add(part);
+            }
+
+            var lotKey = string.IsNullOrWhiteSpace(document.ClientReference) ? (document.Name ?? "") : document.ClientReference;
+            var references = assembly.ReferenceMatches.FirstOrDefault(item =>
+                string.Equals(item.LotKey, lotKey, StringComparison.OrdinalIgnoreCase));
+            if (references != null)
+            {
+                foreach (var file in references.Files)
+                {
+                    if (lot.ReferenceFiles.All(existing => !string.Equals(existing.FileName, file.RelativePath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        lot.ReferenceFiles.Add(await StoreFileAsync(request, file, cancellationToken));
+                    }
+                }
             }
 
             _db.BidLots.Add(lot);
@@ -980,8 +987,30 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             return new BidLotCommandResult { StatusCode = 200, Bulk = bulk };
         }
 
+        public async Task<IReadOnlyList<Guid>> CreateDraftLotsAsync(BidLotSubmitRequest request, BidLotAssembler.Result assembly, CancellationToken cancellationToken)
+        {
+            var created = new List<BidLot>();
+            foreach (var document in assembly.Lots)
+            {
+                created.Add(await PersistLotAsync(request, document, assembly, cancellationToken));
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            if (_moderation != null)
+            {
+                foreach (var lot in created)
+                {
+                    await ScreenLotAsync(lot, request, cancellationToken);
+                }
+            }
+
+            return created.Select(lot => lot.PublicId).ToList();
+        }
+
         private static BidLotBulkResult Report(BidLotAssembler.Result assembly, bool dryRun)
         {
+            var partFiles = assembly.PartMatches.Sum(part => part.Files.Count);
+            var referenceFiles = assembly.ReferenceMatches.Sum(match => match.Files.Count);
             return new BidLotBulkResult
             {
                 Valid = !assembly.HasErrors,
@@ -989,8 +1018,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 RequestHash = assembly.RequestHash,
                 Summary = new BidLotBulkSummary
                 {
+                    LotCount = assembly.Lots.Count,
                     PartCount = assembly.Lots.Sum(lot => lot.Parts.Count),
-                    MatchedFileCount = assembly.PartMatches.Sum(part => part.Files.Count),
+                    PieceCount = assembly.Lots.Sum(lot => lot.Parts.Sum(part => part.Quantity ?? 0)),
+                    MatchedFileCount = partFiles,
+                    PartFileCount = partFiles,
+                    ReferenceFileCount = referenceFiles,
                     ErrorCount = assembly.Issues.Count(issue => issue.Severity == BidLotIssueSeverity.Error),
                     WarningCount = assembly.Issues.Count(issue => issue.Severity == BidLotIssueSeverity.Warning)
                 },
