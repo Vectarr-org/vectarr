@@ -9,7 +9,7 @@ namespace Vectarr.Palooza.Context
     public class VectarrPostgresDBContext : IdentityDbContext<UserAccount, IdentityRole<int>, int>
     {
         public DbSet<SiteFunnelDailyCount> SiteFunnelDailyCounts { get; set; } = null!;
-        public DbSet<BidLot> BidLots { get; set; } = null!;
+public DbSet<BidLot> BidLots { get; set; } = null!;
         public DbSet<BidLotPart> BidLotParts { get; set; } = null!;
         public DbSet<BidLotFile> BidLotFiles { get; set; } = null!;
         public DbSet<BidLotReceivedBid> BidLotReceivedBids { get; set; } = null!;
@@ -23,6 +23,11 @@ namespace Vectarr.Palooza.Context
         public DbSet<ContactFlag> ContactFlags { get; set; } = null!;
         public DbSet<ModerationAudit> ModerationAudits { get; set; } = null!;
         public DbSet<AccountBan> AccountBans { get; set; } = null!;
+        public DbSet<Project> Projects { get; set; } = null!;
+        public DbSet<ProjectLine> ProjectLines { get; set; } = null!;
+        public DbSet<ProjectLineOption> ProjectLineOptions { get; set; } = null!;
+        public DbSet<ProjectLineFile> ProjectLineFiles { get; set; } = null!;
+        public DbSet<ProjectChange> ProjectChanges { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {
@@ -33,17 +38,20 @@ namespace Vectarr.Palooza.Context
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
-            // Match the existing AspNet identity columns. EF Core's current defaults are unbounded text.
-            builder.Entity<IdentityUserLogin<int>>(entity =>
+// Identity key columns are varchar(128) in the existing database. Current
+            // package conventions would otherwise map them as unlimited text and a new
+            // migration would alter AspNetUserLogins and AspNetUserTokens.
+            builder.Entity<IdentityUserLogin<int>>(login =>
             {
-                entity.Property(login => login.LoginProvider).HasMaxLength(128);
-                entity.Property(login => login.ProviderKey).HasMaxLength(128);
+                login.Property(x => x.LoginProvider).HasMaxLength(128);
+                login.Property(x => x.ProviderKey).HasMaxLength(128);
             });
-            builder.Entity<IdentityUserToken<int>>(entity =>
+            builder.Entity<IdentityUserToken<int>>(token =>
             {
-                entity.Property(token => token.LoginProvider).HasMaxLength(128);
-                entity.Property(token => token.Name).HasMaxLength(128);
+                token.Property(x => x.LoginProvider).HasMaxLength(128);
+                token.Property(x => x.Name).HasMaxLength(128);
             });
+
             builder.ApplyConfigurationsFromAssembly(GetType().Assembly);
         }
     }
