@@ -690,6 +690,174 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.ToTable("Quote.BidLotParts");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartAnswer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("HiddenByModerator")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("QuestionId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BidLotPartAnswers");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ActorLabel")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int?>("BidCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("BidDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("BidLotPartId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Body")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PriorBody")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("QuestionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("BidLotPartId", "OccurredAt");
+
+                    b.ToTable("Quote.BidLotPartEvents");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartQuestion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AskerIdentityId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AuthorLabel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("BidLotPartId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("HiddenByModerator")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Reported")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("WorkshopId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("BidLotPartId", "AskerIdentityId");
+
+                    b.ToTable("Quote.BidLotPartQuestions");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.BidLotReceivedBid", b =>
                 {
                     b.Property<int>("Id")
@@ -2504,6 +2672,39 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("BidLot");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartAnswer", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPartQuestion", "Question")
+                        .WithOne("Answer")
+                        .HasForeignKey("Vectarr.Palooza.Model.BidLotPartAnswer", "QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartEvent", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPart", "Part")
+                        .WithMany()
+                        .HasForeignKey("BidLotPartId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Part");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartQuestion", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPart", "Part")
+                        .WithMany()
+                        .HasForeignKey("BidLotPartId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Part");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.BidLotReceivedBid", b =>
                 {
                     b.HasOne("Vectarr.Palooza.Model.BidLotPart", "BidLotPart")
@@ -2988,6 +3189,11 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("Bids");
 
                     b.Navigation("Files");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BidLotPartQuestion", b =>
+                {
+                    b.Navigation("Answer");
                 });
 
             modelBuilder.Entity("Vectarr.Palooza.Model.Blog", b =>

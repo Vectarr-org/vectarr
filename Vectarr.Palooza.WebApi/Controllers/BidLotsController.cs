@@ -21,11 +21,13 @@ namespace Vectarr.Palooza.WebApi.Controllers
     public class BidLotsController : ControllerBase
     {
         private readonly BidLotService _lots;
+        private readonly PartQaService _qa;
         private readonly IUnitOfWork _unitOfWork;
 
-        public BidLotsController(BidLotService lots, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
+        public BidLotsController(BidLotService lots, PartQaService qa, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
         {
             _lots = lots;
+            _qa = qa;
             _unitOfWork = unitOfWork;
             if (httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true
                 && httpContextAccessor.HttpContext.User.FindFirst("auth_method")?.Value != "api_key")
@@ -132,6 +134,52 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             return Ok(result.Lot);
+        }
+
+        [HttpPost("parts/{partId:guid}/questions")]
+        public async Task<IActionResult> Ask(Guid partId, [FromBody] QaBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _qa.AskAsync(partId, owner.IdentityId, _unitOfWork.Workshop?.Id, body?.Body, cancellationToken);
+            return Qa(result);
+        }
+
+        [HttpPost("parts/{partId:guid}/questions/{questionId:guid}")]
+        public async Task<IActionResult> EditQuestion(Guid partId, Guid questionId, [FromBody] QaBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _qa.EditQuestionAsync(partId, questionId, owner.IdentityId, body?.Body, cancellationToken);
+            return Qa(result);
+        }
+
+        [HttpPost("parts/{partId:guid}/questions/{questionId:guid}/answer")]
+        public async Task<IActionResult> Answer(Guid partId, Guid questionId, [FromBody] QaBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _qa.AnswerAsync(partId, questionId, owner.IdentityId, body?.Body, cancellationToken);
+            return Qa(result);
+        }
+
+        [HttpPost("parts/{partId:guid}/questions/{questionId:guid}/report")]
+        public async Task<IActionResult> Report(Guid partId, Guid questionId, CancellationToken cancellationToken)
+        {
+            var result = await _qa.ReportAsync(partId, questionId, cancellationToken);
+            return result.StatusCode == 204 ? NoContent() : StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Message = result.Message });
         }
 
         /// <summary>Sets or clears the lot bid deadline. A date without a time means the end of that UTC day. Null clears it.</summary>
@@ -410,6 +458,21 @@ namespace Vectarr.Palooza.WebApi.Controllers
         public sealed class BidDeadlineBody
         {
             public string? BidDeadline { get; set; }
+        }
+
+        public sealed class QaBody
+        {
+            public string? Body { get; set; }
+        }
+
+        private IActionResult Qa(PartQaResult result)
+        {
+            if (result.Message != null && result.Question == null)
+            {
+                return StatusCode(result.StatusCode, new ApiMessage { Message = result.Message });
+            }
+
+            return StatusCode(result.StatusCode, result.Question);
         }
     }
 }

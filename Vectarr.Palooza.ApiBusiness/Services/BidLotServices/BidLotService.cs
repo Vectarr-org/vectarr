@@ -47,14 +47,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private readonly ILogger<BidLotService> _logger;
         private readonly IBidLotNotifier? _notifier;
         private readonly BidReceivedMailer? _mailer;
+        private readonly PartQaService? _qa;
 
-        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null)
+        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null, PartQaService? qa = null)
         {
             _db = db;
             _files = files;
             _logger = logger;
             _notifier = notifier;
             _mailer = mailer;
+            _qa = qa;
         }
 
         public async Task<BidLotCommandResult> SubmitAsync(BidLotSubmitRequest request, CancellationToken cancellationToken)
@@ -328,6 +330,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             lot.DeadlineNotifiedAt = null;
             lot.LastModified = DateTime.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
+            if (_qa != null)
+            {
+                await _qa.RecordDeadlineAsync(lot.Id, bidDeadlineUtc, cancellationToken);
+            }
+
             if (_notifier != null)
             {
                 await _notifier.PublishAsync(ownerIdentityId, "lot.status_changed", new { lotId = lot.PublicId, bidDeadline = bidDeadlineUtc, status = lot.Status }, cancellationToken);
@@ -359,6 +366,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             part.LastModified = DateTime.UtcNow;
             lot.LastModified = DateTime.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
+            if (_qa != null)
+            {
+                await _qa.RecordBidAsync(part.Id, part.Bids.Count(row => !row.IsRemoved), cancellationToken);
+            }
+
             if (_notifier != null)
             {
                 await _notifier.PublishAsync(lot.OwnerIdentityId, "bid.received", new
@@ -398,6 +410,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             part.LastModified = now;
             lot.LastModified = now;
             await _db.SaveChangesAsync(cancellationToken);
+            if (_qa != null)
+            {
+                await _qa.RecordAwardedAsync(part.Id, cancellationToken);
+            }
+
             if (_notifier != null)
             {
                 await _notifier.PublishAsync(ownerIdentityId, "bid.accepted", new { lotId = lot.PublicId, partId = part.PublicId, bidId = bid.PublicId }, cancellationToken);
@@ -418,6 +435,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             lot.PublishedAt = publish ? lot.PublishedAt ?? DateTime.UtcNow : null;
             lot.LastModified = DateTime.UtcNow;
             await _db.SaveChangesAsync(cancellationToken);
+            if (publish && _qa != null)
+            {
+                await _qa.RecordPublishedAsync(lot.Id, cancellationToken);
+            }
+
             return true;
         }
 

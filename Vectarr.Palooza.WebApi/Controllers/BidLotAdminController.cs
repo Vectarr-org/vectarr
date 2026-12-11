@@ -19,11 +19,13 @@ namespace Vectarr.Palooza.WebApi.Controllers
     {
         private const string AdminOnlyMessage = "This action requires a Vectarr admin account.";
         private readonly BidLotService _lots;
+        private readonly PartQaService _qa;
         private readonly IVectarrAdminService _admin;
 
-        public BidLotAdminController(BidLotService lots, IVectarrAdminService admin, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
+        public BidLotAdminController(BidLotService lots, PartQaService qa, IVectarrAdminService admin, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
         {
             _lots = lots;
+            _qa = qa;
             _admin = admin;
             if (httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true)
             {
@@ -33,6 +35,17 @@ namespace Vectarr.Palooza.WebApi.Controllers
                     unitOfWork.SetEmail(email);
                 }
             }
+        }
+
+        [HttpPost("questions/{questionId:guid}/hide")]
+        public async Task<IActionResult> HideQuestion(Guid questionId, CancellationToken cancellationToken)
+        {
+            if (!_admin.IsCurrentUserVectarrAdmin())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
+            }
+
+            return await _qa.HideQuestionAsync(questionId, cancellationToken) ? NoContent() : NotFound();
         }
 
         [HttpPost("{id:guid}/publish")]

@@ -118,6 +118,50 @@ A buyer accepts a bid with `POST /api/bid-lots/{lotId}/parts/{partId}/bids/{bidI
 
 `BidNotifications:EmailEnabled` defaults to false. When it is false, no "new bid on your part" email is sent. Do not turn it on in this repo. The message uses the existing SMTP2Go sender and does not include the shop name.
 
+## Part questions
+
+Anyone can read questions on a published part. An unpublished part is 404 for questions and for the timeline.
+
+`GET /api/public/bid-lots/{partId}/questions` supports `If-None-Match` and `updatedSince`.
+
+```json
+{
+  "questions": [
+    {
+      "id": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90",
+      "author": "Shop 1",
+      "body": "What tolerance is required?",
+      "hiddenByModerator": false,
+      "createdAt": "2026-12-11T12:00:00Z",
+      "updatedAt": "2026-12-11T12:00:00Z",
+      "answer": {
+        "author": "Buyer",
+        "body": "Plus or minus 0.1 mm.",
+        "hiddenByModerator": false,
+        "createdAt": "2026-12-11T12:10:00Z",
+        "updatedAt": "2026-12-11T12:10:00Z"
+      }
+    }
+  ]
+}
+```
+
+`author` is `Shop 1`, `Shop 2`, and so on. The number is stable for that shop on that part. It is never the shop name. Answers are always `Buyer`, never a person or company name.
+
+`POST /api/bid-lots/parts/{partId}/questions` with `{ "body": "What tolerance is required?" }` is a shop JWT or a shop API key. The buyer who owns the part cannot ask. A non-shop account is refused.
+
+`POST /api/bid-lots/parts/{partId}/questions/{questionId}` edits that shop's question. The previous wording stays in the timeline.
+
+`POST /api/bid-lots/parts/{partId}/questions/{questionId}/answer` with `{ "body": "Plus or minus 0.1 mm." }` is the owning buyer, by JWT or API key. Posting again edits the answer. Anyone else gets 403.
+
+`POST /api/bid-lots/parts/{partId}/questions/{questionId}/report` flags a message. `POST /api/admin/bid-lots/questions/{questionId}/hide` hides it. The public body becomes null and `hiddenByModerator` is true. Users cannot delete a question or an answer.
+
+Emails, phone numbers, and URLs in the text are replaced with `[removed]`. The limit is 2000 characters and 30 new questions or answers per account each hour, on top of the 120 requests per minute limiter.
+
+`GET /api/public/bid-lots/{partId}/timeline` is the ordered history: `partPublished`, `questionAsked`, `questionEdited`, `answerPosted`, `answerEdited`, `partDetailsChanged`, `deadlineChanged`, `bidReceived` (with `bidCount`), `awarded`, and `contentHidden`. Edits include `priorBody`.
+
+A new question sends webhook `qa.question_posted` to the buyer. A new or edited answer sends `qa.answer_posted` to shops that asked a question on that part or have a bid recorded on it. Payloads use the public labels only.
+
 ## Not in this API
 
 Shop bidding UI is still a later change. The admin record-bid route is the write path that fires `bid.received` until shops post bids themselves.

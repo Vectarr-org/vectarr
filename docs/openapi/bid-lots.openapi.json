@@ -11,7 +11,8 @@
     { "name": "Bid lots" },
     { "name": "API keys" },
     { "name": "Admin" },
-    { "name": "Webhooks" }
+    { "name": "Webhooks" },
+    { "name": "Questions" }
   ],
   "paths": {
     "/api/public/bid-lots": {
@@ -45,6 +46,73 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}/questions": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "listPartQuestions",
+        "summary": "Public questions and the buyer answer for one published part. Supports If-None-Match and updatedSince.",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "description": "Part id." } },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Questions. Authors are Shop N or Buyer. No names, email, postal code, or prices.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "questions": [
+                    {
+                      "id": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90",
+                      "author": "Shop 1",
+                      "body": "What tolerance is required?",
+                      "hiddenByModerator": false,
+                      "createdAt": "2026-12-11T12:00:00Z",
+                      "updatedAt": "2026-12-11T12:00:00Z",
+                      "answer": { "author": "Buyer", "body": "Plus or minus 0.1 mm.", "hiddenByModerator": false, "createdAt": "2026-12-11T12:10:00Z", "updatedAt": "2026-12-11T12:10:00Z" }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": { "description": "Not modified." },
+          "404": { "description": "Unpublished or unknown part." }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}/timeline": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getPartTimeline",
+        "summary": "Ordered public history for one published part.",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events in time order. Types include partPublished, questionAsked, questionEdited, answerPosted, answerEdited, deadlineChanged, bidReceived, awarded, contentHidden.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "events": [
+                    { "id": "a1", "type": "partPublished", "at": "2026-12-11T11:00:00Z" },
+                    { "id": "a2", "type": "questionAsked", "at": "2026-12-11T12:00:00Z", "actor": "Shop 1", "questionId": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90", "body": "What tolerance is required?" },
+                    { "id": "a3", "type": "answerPosted", "at": "2026-12-11T12:10:00Z", "actor": "Buyer", "questionId": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90", "body": "Plus or minus 0.1 mm." },
+                    { "id": "a4", "type": "bidReceived", "at": "2026-12-11T13:00:00Z", "bidCount": 1 }
+                  ]
+                }
+              }
+            }
+          },
+          "404": { "description": "Unpublished or unknown part." }
         }
       }
     },
@@ -168,6 +236,53 @@
         }
       }
     },
+    "/api/bid-lots/parts/{partId}/questions": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "askPartQuestion",
+        "summary": "Shop JWT or shop API key. Fires qa.question_posted to the buyer.",
+        "parameters": [{ "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "What tolerance is required?" } } } },
+        "responses": { "201": { "description": "The public question. Author is Shop N." }, "403": { "description": "Not a shop, or the buyer tried to ask." }, "404": { "description": "Part is not published and open." }, "429": { "description": "More than 30 questions in an hour." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "editPartQuestion",
+        "summary": "The asking shop edits its question. The previous text stays on the timeline.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "What tolerance on the bore?" } } } },
+        "responses": { "200": { "description": "Updated question." }, "403": { "description": "Not the shop that asked." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}/answer": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "answerPartQuestion",
+        "summary": "Owning buyer JWT or API key. Author is Buyer. Fires qa.answer_posted to shops that asked or bid.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "Plus or minus 0.1 mm." } } } },
+        "responses": { "201": { "description": "First answer." }, "200": { "description": "Answer edited." }, "403": { "description": "Not the owning buyer." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}/report": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "reportPartQuestion",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "204": { "description": "Flagged for review." } }
+      }
+    },
     "/api/bid-lots/{id}/deadline": {
       "post": {
         "tags": ["Bid lots"],
@@ -285,6 +400,15 @@
           "content": { "application/json": { "example": { "amount": 40, "currency": "usd", "leadDays": 12, "notes": "Quoted as drawn" } } }
         },
         "responses": { "200": { "description": "{ id }" }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown part." } }
+      }
+    },
+    "/api/admin/bid-lots/questions/{questionId}/hide": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "hidePartQuestion",
+        "summary": "Hide a question and its answer. Public text becomes null and hiddenByModerator is true.",
+        "parameters": [{ "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Hidden." }, "403": { "description": "Not an admin." } }
       }
     },
     "/api/admin/bid-lots/{id}/publish": {

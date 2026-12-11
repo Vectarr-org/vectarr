@@ -166,6 +166,7 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<SiteFunnelService>();
 
             services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
+            services.AddScoped<PartQaService>();
             services.AddScoped<BidLotService>();
             services.AddScoped<BuyerApiKeyService>();
             services.AddScoped<IWebhookDns, DnsWebhookResolver>();
