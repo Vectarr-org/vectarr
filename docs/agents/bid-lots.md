@@ -217,4 +217,6 @@ A new question sends webhook `qa.question_posted` to the buyer. A new or edited 
 
 Shop bidding UI is still a later change. The admin record-bid route is the write path that fires `bid.received` until shops post bids themselves.
 
+Whole-product bids, split lots, and package awards are on buyer projects (`docs/agents/buyer-projects.md`).
+
 Classic jobs now have their own ship-to. Shops see `shipToCity`, `shipToState`, and `shipToCountry` on the job. They do not see `shipToPostalCode` or the buyer's company name on that payload. A paid quote request copies its checkout address onto the linked job. Otherwise a new job copies the profile, and a blank job still falls back to the profile city, state, and country when it is read.

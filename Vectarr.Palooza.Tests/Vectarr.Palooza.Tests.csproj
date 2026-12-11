@@ -20,6 +20,7 @@
     <ProjectReference Include="..\Vectarr.Palooza.ApiBusiness\Vectarr.Palooza.ApiBusiness.csproj" />
     <ProjectReference Include="..\Vectarr.Palooza.Classes\Vectarr.Palooza.Classes.csproj" />
     <ProjectReference Include="..\Vectarr.Palooza.Context\Vectarr.Palooza.Context.csproj" />
+    <ProjectReference Include="..\Vectarr.Palooza.WebApi\Vectarr.Palooza.WebApi.csproj" />
     <ProjectReference Include="..\Vectarr.Palooza.CoreClasses\Vectarr.Palooza.CoreClasses.csproj" />
   </ItemGroup>
 
