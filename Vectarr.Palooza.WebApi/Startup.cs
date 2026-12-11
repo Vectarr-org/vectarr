@@ -31,6 +31,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 using Vectarr.Palooza.ApiBusiness.Services.BidLotServices;
+using Vectarr.Palooza.ApiBusiness.Services.Projects;
 using Vectarr.Palooza.Classes.BidLots;
 using Vectarr.Palooza.WebApi.Auth;
 
@@ -165,7 +166,7 @@ namespace Vectarr.Palooza.WebApi
             // Cookie-free first-party funnel counters (daily aggregates only)
             services.AddScoped<SiteFunnelService>();
 
-            services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
+services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
             services.AddScoped<ContactModerationService>();
             services.AddScoped<PartQaService>();
             services.AddScoped<BidLotService>();
@@ -180,6 +181,9 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<BidReceivedMailer>();
             services.AddHostedService<BidNotificationWorker>();
 
+            // Customer project pages (admin BOM + anonymous share link)
+            services.AddScoped<ProjectService>();
+
             services.AddDefaultIdentity<UserAccount>(options => options.SignIn.RequireConfirmedAccount = false)
              .AddRoles<Model.IdentityRole>()  // <-- Add this line to enable role support
              .AddEntityFrameworkStores<VectarrPostgresDBContext>();
@@ -188,13 +192,16 @@ namespace Vectarr.Palooza.WebApi
 
             services.AddCors(options =>
             {
+                // AllowAnyOrigin already includes the vectarr.com storefront
+                // (https://vectarr.com and https://www.vectarr.com) and local Angular dev servers.
+                // ETag is exposed so the public project page can poll with If-None-Match.
                 options.AddPolicy("AllowAllOrigins",
                     builder =>
                     {
                         builder.AllowAnyOrigin()
                                .AllowAnyHeader()
                                .AllowAnyMethod()
-                               .WithExposedHeaders("Content-Disposition", "ETag", "Retry-After");
+.WithExposedHeaders("Content-Disposition", "ETag", "Retry-After");
                     });
             });
 
