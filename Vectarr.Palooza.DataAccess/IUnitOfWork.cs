@@ -25,5 +25,8 @@ namespace Vectarr.Palooza.DataAccess
         public int? WorkshopIdBeingLoaded { get; }
         public WorkshopModel Workshop { get; }
         public CreatorModel Creator { get; }
+        /// <summary>account_banned when this account cannot create listings, questions, bids, or messages.</summary>
+        string? WriteBlockCode();
+        void HoldChatMessage(int messageId, string text);
     }
 }

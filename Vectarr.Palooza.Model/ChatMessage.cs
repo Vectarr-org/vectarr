@@ -23,6 +23,7 @@ namespace Vectarr.Palooza.Model
         public virtual Workshop? Workshop { get; set; }
 
         public string? Message { get; set; }
+        public bool HeldForReview { get; set; }
 
         public int? QuoteRevisionId { get; set; }
         public virtual QuoteRevision? QuoteRevision { get; set; }

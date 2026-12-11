@@ -47,7 +47,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services
             return true;
         }
 
-        public T Save(T item, bool doValidation = false, bool saveInternal = false)
+        public virtual T Save(T item, bool doValidation = false, bool saveInternal = false)
         {
             return item.Id == 0 ? Insert(item, doValidation) : Update(item, doValidation, saveInternal);
         }

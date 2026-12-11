@@ -17,5 +17,7 @@ namespace Vectarr.Palooza.Model
         public string KeyHash { get; set; } = "";
         public DateTime? LastUsedAt { get; set; }
         public DateTime? RevokedAt { get; set; }
+        public DateTime? BannedAt { get; set; }
+        public string? BanReason { get; set; }
     }
 }

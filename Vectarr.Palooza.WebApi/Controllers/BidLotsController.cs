@@ -136,6 +136,24 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return Ok(result.Lot);
         }
 
+        [HttpPost("parts/{partId:guid}/bids")]
+        public async Task<IActionResult> PlaceBid(Guid partId, [FromBody] ShopBidBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.PlaceBidAsync(owner.IdentityId, null, partId, body?.Amount, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken);
+            if (result.Lot == null)
+            {
+                return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
+            }
+
+            return StatusCode(result.StatusCode, new { code = result.Code, reviewStatus = result.Code == null ? "published" : "underReview", lot = result.Lot });
+        }
+
         [HttpPost("parts/{partId:guid}/questions")]
         public async Task<IActionResult> Ask(Guid partId, [FromBody] QaBody? body, CancellationToken cancellationToken)
         {
@@ -384,7 +402,7 @@ namespace Vectarr.Palooza.WebApi.Controllers
 
             if (result.Message != null && result.Bulk == null)
             {
-                return StatusCode(result.StatusCode, new ApiMessage { Message = result.Message });
+                return StatusCode(result.StatusCode, new ApiMessage { Code = result.Code, Message = result.Message });
             }
 
             return StatusCode(result.StatusCode, result.Bulk);
@@ -419,6 +437,15 @@ namespace Vectarr.Palooza.WebApi.Controllers
 
         private (int IdentityId, IActionResult? Error) Owner()
         {
+            if (User.FindFirst("error_code")?.Value == OffPlatformContactPolicy.BannedCode)
+            {
+                return (0, StatusCode(StatusCodes.Status403Forbidden, new ApiMessage
+                {
+                    Code = OffPlatformContactPolicy.BannedCode,
+                    Message = OffPlatformContactPolicy.BannedMessage
+                }));
+            }
+
             if (User.FindFirst("auth_method")?.Value == "api_key"
                 && int.TryParse(User.FindFirst("identity_id")?.Value, out var fromKey))
             {
@@ -465,11 +492,17 @@ namespace Vectarr.Palooza.WebApi.Controllers
             public string? Body { get; set; }
         }
 
+        public sealed class ShopBidBody
+        {
+            public decimal? Amount { get; set; }
+            public string? Notes { get; set; }
+        }
+
         private IActionResult Qa(PartQaResult result)
         {
             if (result.Message != null && result.Question == null)
             {
-                return StatusCode(result.StatusCode, new ApiMessage { Message = result.Message });
+                return StatusCode(result.StatusCode, new ApiMessage { Code = result.Code, Message = result.Message });
             }
 
             return StatusCode(result.StatusCode, result.Question);

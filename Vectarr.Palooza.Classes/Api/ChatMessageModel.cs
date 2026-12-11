@@ -10,6 +10,8 @@ namespace Vectarr.Palooza.Classes.Api
         public int? CreatorId { get; set; }
         public int? WorkshopId { get; set; }
         public string? Message { get; set; }
+        public bool HeldForReview { get; set; }
+        public string ReviewStatus { get; set; } = "published";
         public int? QuoteRevisionId { get; set; }
         public int? ProgressStageId { get; set; }
     }

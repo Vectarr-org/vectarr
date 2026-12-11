@@ -45,14 +45,19 @@ namespace Vectarr.Palooza.WebApi.Auth
                 return AuthenticateResult.Fail("API key is invalid or revoked.");
             }
 
-            var claims = new[]
+            var claims = new List<Claim>
             {
-                new Claim(ClaimTypes.NameIdentifier, principal.Email),
-                new Claim("sub", principal.Email),
-                new Claim("Id", principal.UserId.ToString()),
-                new Claim("identity_id", principal.IdentityId.ToString()),
-                new Claim("auth_method", "api_key")
+                new(ClaimTypes.NameIdentifier, principal.Email),
+                new("sub", principal.Email),
+                new("Id", principal.UserId.ToString()),
+                new("identity_id", principal.IdentityId.ToString()),
+                new("api_key_id", principal.KeyId.ToString("D")),
+                new("auth_method", "api_key")
             };
+            if (principal.Banned)
+            {
+                claims.Add(new Claim("error_code", OffPlatformContactPolicy.BannedCode));
+            }
             var identity = new ClaimsIdentity(claims, SchemeName);
             return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
         }

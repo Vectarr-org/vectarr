@@ -12,14 +12,10 @@ namespace Vectarr.Palooza.Tests
     public class BidLotQaTests
     {
         [Fact]
-        public void ContactDetailsAreMasked()
+        public void QuestionLengthIsCappedWithoutMasking()
         {
-            Assert.True(PartConversationText.TryPrepare("Email me at buyer@example.com or visit https://shop.example/quote", out var text, out _));
-            Assert.DoesNotContain("buyer@example.com", text);
-            Assert.DoesNotContain("https://shop.example", text);
-            Assert.Contains("[removed]", text);
-            Assert.True(PartConversationText.TryPrepare("Call 512-555-0199 about the bore", out text, out _));
-            Assert.DoesNotContain("512", text);
+            Assert.True(PartConversationText.TryPrepare("Email me at buyer@example.com", out var text, out _));
+            Assert.Contains("buyer@example.com", text);
             Assert.False(PartConversationText.TryPrepare(new string('a', 2001), out _, out var error));
             Assert.Contains("2000", error);
         }
@@ -55,8 +51,8 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal("Shop 1", first.Question!.Author);
             Assert.Equal("Shop 1", again.Question!.Author);
             Assert.Equal("Shop 2", second.Question!.Author);
-            Assert.DoesNotContain("shop-a@example.com", first.Question.Body);
-            Assert.DoesNotContain("https://files.example", second.Question!.Body);
+            Assert.Contains("shop-a@example.com", first.Question.Body);
+            Assert.Contains("https://files.example", second.Question!.Body);
             Assert.DoesNotContain("Shop A", JsonSerializer.Serialize(first.Question));
 
             var stranger = await qa.AnswerAsync(partId, first.Question.Id, shopB, "I am not the buyer", CancellationToken.None);

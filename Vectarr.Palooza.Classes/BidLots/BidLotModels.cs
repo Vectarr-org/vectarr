@@ -157,6 +157,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string? Requirements { get; set; }
         public string? Notes { get; set; }
         public string Status { get; set; } = BidLotStatuses.Open;
+        public string ReviewStatus { get; set; } = "published";
         /// <summary>lot when every ship-to field comes from the lot; part when this part set any field.</summary>
         public string ShipToSource { get; set; } = "lot";
         public BidLotShipTo? ShipTo { get; set; }
@@ -174,6 +175,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string? ClientReference { get; set; }
         public string Name { get; set; } = "";
         public string Status { get; set; } = BidLotStatuses.Open;
+        public string ReviewStatus { get; set; } = "published";
         public string? Notes { get; set; }
         public string? Kind { get; set; }
         public string? Process { get; set; }
@@ -301,6 +303,7 @@ namespace Vectarr.Palooza.Classes.BidLots
 
     public sealed class ApiMessage
     {
+        public string? Code { get; set; }
         public string Message { get; set; } = "";
     }
 }

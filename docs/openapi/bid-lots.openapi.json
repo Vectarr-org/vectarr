@@ -15,6 +15,114 @@
     { "name": "Questions" }
   ],
   "paths": {
+    "/api/public/contact-policy": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getContactPolicy",
+        "summary": "Off-platform contact rule and error codes. No contact details in uploads, questions, answers, or messages.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Policy text. content_under_review means the text was saved and is hidden from the public. account_banned is HTTP 403.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "policy": "Do not put off-platform contact information in uploads, questions, answers, or messages.",
+                  "errorCodes": {
+                    "account_banned": "This account is banned and cannot create listings, ask or answer questions, bid, or send messages.",
+                    "content_under_review": "The content was saved and is held for review."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/contact-flags": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "listContactFlags",
+        "summary": "Vectarr admin. Filter with status, contentType, and authorIdentityId.",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "cleared", "removed"] } },
+          { "name": "contentType", "in": "query", "schema": { "type": "string" } },
+          { "name": "authorIdentityId", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Flag summaries with authorHitCount. No full text." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "getContactFlag",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Full text plus matches[{pattern,start,length}] for highlighting." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}/clear": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "clearContactFlag",
+        "summary": "Publish the held content. Reason is required and audited.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Shop name, not a contact" } } } },
+        "responses": { "204": { "description": "Cleared." }, "400": { "description": "reason_required" }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}/remove": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "removeFlaggedContent",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Off-platform contact" } } } },
+        "responses": { "204": { "description": "Content removed from public view." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/accounts/{identityId}/ban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "banAccount",
+        "summary": "Ban the account, disable its API keys, and withdraw pending bids. Awarded work is unchanged.",
+        "parameters": [{ "name": "identityId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Repeated contact attempts" } } } },
+        "responses": { "204": { "description": "Banned." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/accounts/{identityId}/unban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unbanAccount",
+        "parameters": [{ "name": "identityId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Appeal accepted" } } } },
+        "responses": { "204": { "description": "Unbanned. Keys that were disabled by the account ban work again." } }
+      }
+    },
+    "/api/admin/api-keys/{id}/ban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "banApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Key posted a phone number" } } } },
+        "responses": { "204": { "description": "Key banned. It never authenticates again until unbanned." } }
+      }
+    },
+    "/api/admin/api-keys/{id}/unban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unbanApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Appeal accepted" } } } },
+        "responses": { "204": { "description": "Key unbanned." } }
+      }
+    },
+    "/api/admin/moderation-audits": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "listModerationAudits",
+        "responses": { "200": { "description": "audits[{id, adminIdentityId, action, targetType, targetId, reason, at}]" } }
+      }
+    },
     "/api/public/bid-lots": {
       "get": {
         "tags": ["Public"],

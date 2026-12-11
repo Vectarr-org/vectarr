@@ -9,6 +9,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
     {
         public int IdentityId { get; init; }
         public int UserId { get; init; }
+        public Guid KeyId { get; init; }
+        public bool Banned { get; init; }
         public string Email { get; init; } = "";
     }
 
@@ -83,9 +85,26 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         {
             var hash = BuyerApiKeyCodec.Hash(secret);
             var key = await _db.BuyerApiKeys.FirstOrDefaultAsync(
-                row => row.KeyHash == hash && row.RevokedAt == null && !row.IsRemoved,
+                row => row.KeyHash == hash && !row.IsRemoved,
                 cancellationToken);
             if (key == null || !BuyerApiKeyCodec.Verify(secret, key.KeyHash))
+            {
+                return null;
+            }
+
+            if (key.BannedAt != null)
+            {
+                return new BuyerApiKeyPrincipal
+                {
+                    IdentityId = key.OwnerIdentityId,
+                    UserId = key.OwnerUserId,
+                    KeyId = key.PublicId,
+                    Banned = true,
+                    Email = ""
+                };
+            }
+
+            if (key.RevokedAt != null)
             {
                 return null;
             }
@@ -109,6 +128,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 IdentityId = key.OwnerIdentityId,
                 UserId = key.OwnerUserId,
+                KeyId = key.PublicId,
                 Email = email
             };
         }

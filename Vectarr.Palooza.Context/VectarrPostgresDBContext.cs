@@ -20,6 +20,9 @@ namespace Vectarr.Palooza.Context
         public DbSet<BidLotPartQuestion> BidLotPartQuestions { get; set; } = null!;
         public DbSet<BidLotPartAnswer> BidLotPartAnswers { get; set; } = null!;
         public DbSet<BidLotPartEvent> BidLotPartEvents { get; set; } = null!;
+        public DbSet<ContactFlag> ContactFlags { get; set; } = null!;
+        public DbSet<ModerationAudit> ModerationAudits { get; set; } = null!;
+        public DbSet<AccountBan> AccountBans { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {

@@ -49,7 +49,22 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return Ok(card);
         }
 
-        /// <summary>Public questions and the buyer's answer. Unpublished parts are 404.</summary>
+        /// <summary>The off-platform contact rule and the error codes agents should handle.</summary>
+        [HttpGet("/api/public/contact-policy")]
+        public ActionResult<ContactPolicyResponse> Policy()
+        {
+            return Ok(new ContactPolicyResponse
+            {
+                Policy = OffPlatformContactPolicy.PolicyText,
+                ErrorCodes = new Dictionary<string, string>
+                {
+                    [OffPlatformContactPolicy.BannedCode] = OffPlatformContactPolicy.BannedMessage,
+                    [OffPlatformContactPolicy.UnderReviewCode] = "The content was saved and is held for review. Public readers do not see it. The author sees it as under review."
+                }
+            });
+        }
+
+        /// <summary>Public questions and the buyer's answer. Unpublished parts are 404. Held text has a null body.</summary>
         [HttpGet("{id}/questions")]
         public async Task<IActionResult> Questions(string id, [FromQuery] DateTime? updatedSince, CancellationToken cancellationToken)
         {

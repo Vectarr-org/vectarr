@@ -18,6 +18,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
     public sealed class BidLotSubmitRequest
     {
         public int OwnerIdentityId { get; init; }
+        public Guid? ApiKeyId { get; init; }
         public bool DryRun { get; init; }
         public string? IdempotencyKey { get; init; }
         public string Route { get; init; } = "POST /api/bid-lots/bulk";
@@ -35,6 +36,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         public BidLotBulkResult? Bulk { get; init; }
         public BidLotBuyerModel? Lot { get; init; }
         public string? Message { get; init; }
+        public string? Code { get; init; }
         public string? ETag { get; init; }
         public bool NotModified { get; init; }
     }
@@ -48,8 +50,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private readonly IBidLotNotifier? _notifier;
         private readonly BidReceivedMailer? _mailer;
         private readonly PartQaService? _qa;
+        private readonly ContactModerationService? _moderation;
 
-        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null, PartQaService? qa = null)
+        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null, PartQaService? qa = null, ContactModerationService? moderation = null)
         {
             _db = db;
             _files = files;
@@ -57,10 +60,17 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             _notifier = notifier;
             _mailer = mailer;
             _qa = qa;
+            _moderation = moderation;
         }
 
         public async Task<BidLotCommandResult> SubmitAsync(BidLotSubmitRequest request, CancellationToken cancellationToken)
         {
+            var blocked = await Blocked(request.OwnerIdentityId, request.ApiKeyId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
             var incoming = request.Files.Select(file => new BidLotIncomingFile
             {
                 RelativePath = file.RelativePath,
@@ -184,6 +194,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             await _db.SaveChangesAsync(cancellationToken);
+            if (_moderation != null)
+            {
+                foreach (var lot in created)
+                {
+                    await ScreenLotAsync(lot, request, cancellationToken);
+                }
+            }
+
             var all = await LoadOwnedAsync(
                 request.OwnerIdentityId,
                 existing.Select(lot => lot.PublicId).Concat(created.Select(lot => lot.PublicId)).ToList(),
@@ -292,6 +310,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 Lots = lots
                     .SelectMany(lot => lot.Parts.Where(part => !part.IsRemoved && part.Status == BidLotStatuses.Open
+                            && part.ReviewStatus == OffPlatformContactPolicy.Published
+                            && lot.ReviewStatus == OffPlatformContactPolicy.Published
                             && Vectarr.Palooza.Classes.Jobs.BidDeadline.IsOpen(part.BidDeadlineUtc ?? lot.BidDeadlineUtc, now))
                         .Select(part => BidLotMapper.ToPublic(lot, part)))
                     .OrderBy(card => card.Name, StringComparer.OrdinalIgnoreCase)
@@ -310,7 +330,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             var part = await _db.BidLotParts.AsNoTracking()
                 .Include(row => row.BidLot)
                 .FirstOrDefaultAsync(row => row.PublicId == publicId && !row.IsRemoved, cancellationToken);
-            if (part?.BidLot == null || part.BidLot.IsRemoved || part.BidLot.PublishedAt == null)
+            if (part?.BidLot == null || part.BidLot.IsRemoved || part.BidLot.PublishedAt == null
+                || part.ReviewStatus != OffPlatformContactPolicy.Published
+                || part.BidLot.ReviewStatus != OffPlatformContactPolicy.Published)
             {
                 return null;
             }
@@ -441,6 +463,99 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             return true;
+        }
+
+        public async Task<BidLotCommandResult> PlaceBidAsync(int shopIdentityId, Guid? apiKeyId, Guid partId, decimal? amount, string? notes, int? workshopId, CancellationToken cancellationToken)
+        {
+            var blocked = await Blocked(shopIdentityId, apiKeyId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
+            var part = await _db.BidLotParts.Include(row => row.BidLot)
+                .FirstOrDefaultAsync(row => row.PublicId == partId && !row.IsRemoved, cancellationToken);
+            if (part?.BidLot == null || part.BidLot.PublishedAt == null || part.ReviewStatus != OffPlatformContactPolicy.Published)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            var bid = new BidLotReceivedBid
+            {
+                PublicId = Guid.NewGuid(),
+                Status = BidLotBidStatuses.Received,
+                Amount = amount,
+                Notes = notes,
+                WorkshopId = workshopId,
+                ReceivedAt = DateTime.UtcNow
+            };
+            var held = false;
+            if (_moderation != null && await _moderation.HoldAsync("bid", bid.PublicId.ToString("D"), shopIdentityId, apiKeyId, notes, cancellationToken))
+            {
+                bid.Notes = null;
+                held = true;
+            }
+
+            part.Bids.Add(bid);
+            part.LastModified = DateTime.UtcNow;
+            part.BidLot.LastModified = DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            if (_qa != null)
+            {
+                await _qa.RecordBidAsync(part.Id, part.Bids.Count(row => !row.IsRemoved), cancellationToken);
+            }
+
+            return new BidLotCommandResult
+            {
+                StatusCode = 201,
+                Code = held ? OffPlatformContactPolicy.UnderReviewCode : null,
+                Message = held ? "Your bid was saved. The note is under review and is not public." : null,
+                Lot = BidLotMapper.ToBuyer(part.BidLot)
+            };
+        }
+
+        private async Task<BidLotCommandResult?> Blocked(int identityId, Guid? apiKeyId, CancellationToken cancellationToken)
+        {
+            if (_moderation == null)
+            {
+                return null;
+            }
+
+            var code = await _moderation.BlockCodeAsync(identityId, apiKeyId, cancellationToken);
+            if (code == null)
+            {
+                return null;
+            }
+
+            return new BidLotCommandResult { StatusCode = 403, Code = code, Message = OffPlatformContactPolicy.BannedMessage };
+        }
+
+        private async Task ScreenLotAsync(BidLot lot, BidLotSubmitRequest request, CancellationToken cancellationToken)
+        {
+            if (_moderation == null)
+            {
+                return;
+            }
+
+            var lotText = string.Join('\n', new[] { lot.Name, lot.Notes }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            if (await _moderation.HoldAsync("lot", lot.PublicId.ToString("D"), request.OwnerIdentityId, request.ApiKeyId, lotText, cancellationToken))
+            {
+                lot.ReviewStatus = OffPlatformContactPolicy.UnderReview;
+            }
+
+            foreach (var part in lot.Parts)
+            {
+                var text = string.Join('\n', new[]
+                {
+                    part.PartName, part.Description, part.Requirements, part.Notes, part.ProcessDetail, part.FinishText
+                }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                if (await _moderation.HoldAsync("part", part.PublicId.ToString("D"), request.OwnerIdentityId, request.ApiKeyId, text, cancellationToken))
+                {
+                    part.ReviewStatus = OffPlatformContactPolicy.UnderReview;
+                }
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
         }
 
         private async Task<BidLot> PersistLotAsync(BidLotSubmitRequest request, BidLotManifestDocument document, BidLotAssembler.Result assembly, CancellationToken cancellationToken)
@@ -659,6 +774,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 ClientReference = lot.ClientReference,
                 Name = lot.Name,
                 Status = BidLotStatuses.Effective(lot.Status, bidCount),
+                ReviewStatus = lot.ReviewStatus,
                 Notes = lot.Notes,
                 Kind = lot.Kind,
                 Process = lot.Process,
@@ -748,6 +864,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 Requirements = part.Requirements,
                 Notes = part.Notes,
                 Status = BidLotStatuses.Effective(part.Status, bids.Count),
+                ReviewStatus = part.ReviewStatus,
                 ShipToSource = partShip == null ? "lot" : "part",
                 ShipTo = partShip ?? Ship(lot.City, lot.State, lot.PostalCode, lot.Country),
                 SortOrder = part.SortOrder,

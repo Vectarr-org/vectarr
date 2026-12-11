@@ -31,6 +31,44 @@ namespace Vectarr.Palooza.DataAccess
         public bool HasMarketplaceAdminVisibility { get; private set; }
         public int? WorkshopIdBeingLoaded { get; private set; }
 
+        public void HoldChatMessage(int messageId, string text)
+        {
+            if (Identity == null || messageId == 0)
+            {
+                return;
+            }
+
+            var matches = Vectarr.Palooza.Classes.BidLots.OffPlatformContactDetector.Scan(text);
+            if (matches.Count == 0)
+            {
+                return;
+            }
+
+            _context.ContactFlags.Add(new ContactFlag
+            {
+                PublicId = Guid.NewGuid(),
+                ContentType = "message",
+                ContentId = messageId.ToString(),
+                AuthorIdentityId = Identity.Id,
+                PatternsJson = System.Text.Json.JsonSerializer.Serialize(matches),
+                Snippet = Vectarr.Palooza.Classes.BidLots.OffPlatformContactDetector.Snippet(text, matches),
+                FullText = text,
+                Status = "open"
+            });
+            _context.SaveChanges();
+        }
+
+        public string? WriteBlockCode()
+        {
+            if (Identity == null)
+            {
+                return null;
+            }
+
+            var banned = _context.AccountBans.Any(row => row.IdentityId == Identity.Id && row.LiftedAt == null);
+            return banned ? "account_banned" : null;
+        }
+
         public void SetMarketplaceAdminVisibility(bool isAdmin)
         {
             HasMarketplaceAdminVisibility = isAdmin;

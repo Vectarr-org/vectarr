@@ -10,6 +10,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
     public sealed class PartQaResult
     {
         public int StatusCode { get; init; }
+        public string? Code { get; init; }
         public string? Message { get; init; }
         public string? ETag { get; init; }
         public bool NotModified { get; init; }
@@ -23,12 +24,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private readonly VectarrPostgresDBContext _db;
         private readonly IBidLotNotifier? _notifier;
         private readonly ILogger<PartQaService> _logger;
+        private readonly ContactModerationService? _moderation;
 
-        public PartQaService(VectarrPostgresDBContext db, ILogger<PartQaService> logger, IBidLotNotifier? notifier = null)
+        public PartQaService(VectarrPostgresDBContext db, ILogger<PartQaService> logger, IBidLotNotifier? notifier = null, ContactModerationService? moderation = null)
         {
             _db = db;
             _notifier = notifier;
             _logger = logger;
+            _moderation = moderation;
         }
 
         public async Task<PartQaResult> ListAsync(Guid partId, string? ifNoneMatch, DateTime? updatedSince, CancellationToken cancellationToken)
@@ -51,7 +54,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 StatusCode = 200,
                 ETag = etag,
-                Questions = new PublicQuestionListResponse { Questions = questions.Select(ToPublic).ToList() }
+                Questions = new PublicQuestionListResponse { Questions = questions.Select(row => ToPublic(row, forAuthor: false)).ToList() }
             };
         }
 
@@ -63,6 +66,10 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 return new PartQaResult { StatusCode = 404 };
             }
 
+            var heldQuestions = await _db.BidLotPartQuestions.AsNoTracking()
+                .Where(row => row.BidLotPartId == part.Id && (row.ReviewStatus != OffPlatformContactPolicy.Published || (row.Answer != null && row.Answer.ReviewStatus != OffPlatformContactPolicy.Published)))
+                .Select(row => row.PublicId)
+                .ToListAsync(cancellationToken);
             var events = await _db.BidLotPartEvents.AsNoTracking()
                 .Where(row => row.BidLotPartId == part.Id)
                 .OrderBy(row => row.OccurredAt)
@@ -88,8 +95,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                         At = DateTime.SpecifyKind(row.OccurredAt, DateTimeKind.Utc),
                         Actor = row.ActorLabel,
                         QuestionId = row.QuestionId,
-                        Body = row.Body,
-                        PriorBody = row.PriorBody,
+                        Body = row.QuestionId != null && heldQuestions.Contains(row.QuestionId.Value) ? null : row.Body,
+                        PriorBody = row.QuestionId != null && heldQuestions.Contains(row.QuestionId.Value) ? null : row.PriorBody,
                         BidCount = row.BidCount,
                         BidDeadline = row.BidDeadlineUtc
                     }).ToList()
@@ -99,6 +106,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
 
         public async Task<PartQaResult> AskAsync(Guid partId, int askerIdentityId, int? workshopId, string? body, CancellationToken cancellationToken)
         {
+            var blocked = await Blocked(askerIdentityId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
             var part = await OpenPublishedPart(partId, cancellationToken);
             if (part?.BidLot == null)
             {
@@ -136,8 +149,10 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 AuthorLabel = label,
                 Body = text
             };
+            var held = await Hold("question", question.PublicId.ToString("D"), askerIdentityId, text, cancellationToken);
+            question.ReviewStatus = held ? OffPlatformContactPolicy.UnderReview : OffPlatformContactPolicy.Published;
             _db.BidLotPartQuestions.Add(question);
-            AddEvent(part.Id, "questionAsked", label, question.PublicId, text, null, null, null);
+            AddEvent(part.Id, "questionAsked", label, question.PublicId, held ? null : text, null, null, null);
             await _db.SaveChangesAsync(cancellationToken);
             if (_notifier != null)
             {
@@ -149,11 +164,22 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 }, cancellationToken);
             }
 
-            return new PartQaResult { StatusCode = 201, Question = ToPublic(question) };
+            return new PartQaResult
+            {
+                StatusCode = 201,
+                Code = held ? OffPlatformContactPolicy.UnderReviewCode : null,
+                Question = ToPublic(question, forAuthor: true)
+            };
         }
 
         public async Task<PartQaResult> EditQuestionAsync(Guid partId, Guid questionId, int askerIdentityId, string? body, CancellationToken cancellationToken)
         {
+            var blocked = await Blocked(askerIdentityId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
             var question = await Question(partId, questionId, cancellationToken);
             if (question?.Part?.BidLot == null || question.Part.BidLot.PublishedAt == null)
             {
@@ -176,15 +202,23 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             var prior = question.Body;
+            var held = await Hold("question", question.PublicId.ToString("D"), askerIdentityId, text, cancellationToken);
             question.Body = text;
+            question.ReviewStatus = held ? OffPlatformContactPolicy.UnderReview : OffPlatformContactPolicy.Published;
             question.LastModified = DateTime.UtcNow;
-            AddEvent(question.BidLotPartId, "questionEdited", question.AuthorLabel, question.PublicId, text, prior, null, null);
+            AddEvent(question.BidLotPartId, "questionEdited", question.AuthorLabel, question.PublicId, held ? null : text, held ? null : prior, null, null);
             await _db.SaveChangesAsync(cancellationToken);
-            return new PartQaResult { StatusCode = 200, Question = ToPublic(question) };
+            return new PartQaResult { StatusCode = 200, Code = held ? OffPlatformContactPolicy.UnderReviewCode : null, Question = ToPublic(question, forAuthor: true) };
         }
 
         public async Task<PartQaResult> AnswerAsync(Guid partId, Guid questionId, int ownerIdentityId, string? body, CancellationToken cancellationToken)
         {
+            var blocked = await Blocked(ownerIdentityId, cancellationToken);
+            if (blocked != null)
+            {
+                return blocked;
+            }
+
             var question = await Question(partId, questionId, cancellationToken);
             if (question?.Part?.BidLot == null || question.Part.BidLot.PublishedAt == null)
             {
@@ -223,11 +257,18 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 question.Answer.LastModified = DateTime.UtcNow;
             }
 
+            var held = await Hold("answer", question.Answer.PublicId.ToString("D"), ownerIdentityId, text, cancellationToken);
+            question.Answer.ReviewStatus = held ? OffPlatformContactPolicy.UnderReview : OffPlatformContactPolicy.Published;
             question.LastModified = DateTime.UtcNow;
-            AddEvent(question.BidLotPartId, edited ? "answerEdited" : "answerPosted", "Buyer", question.PublicId, text, edited ? prior : null, null, null);
+            AddEvent(question.BidLotPartId, edited ? "answerEdited" : "answerPosted", "Buyer", question.PublicId, held ? null : text, held ? null : (edited ? prior : null), null, null);
             await _db.SaveChangesAsync(cancellationToken);
             await NotifyShops(question, cancellationToken);
-            return new PartQaResult { StatusCode = edited ? 200 : 201, Question = ToPublic(question) };
+            return new PartQaResult
+            {
+                StatusCode = edited ? 200 : 201,
+                Code = held ? OffPlatformContactPolicy.UnderReviewCode : null,
+                Question = ToPublic(question, forAuthor: true)
+            };
         }
 
         public async Task<PartQaResult> ReportAsync(Guid partId, Guid questionId, CancellationToken cancellationToken)
@@ -411,14 +452,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private async Task<BidLotPart?> PublishedPart(Guid partId, CancellationToken cancellationToken)
         {
             return await _db.BidLotParts.AsNoTracking().Include(row => row.BidLot)
-                .FirstOrDefaultAsync(row => row.PublicId == partId && !row.IsRemoved && row.BidLot != null && !row.BidLot.IsRemoved && row.BidLot.PublishedAt != null, cancellationToken);
+                .FirstOrDefaultAsync(row => row.PublicId == partId && !row.IsRemoved && row.ReviewStatus == OffPlatformContactPolicy.Published && row.BidLot != null && !row.BidLot.IsRemoved && row.BidLot.PublishedAt != null && row.BidLot.ReviewStatus == OffPlatformContactPolicy.Published, cancellationToken);
         }
 
         private async Task<BidLotPart?> OpenPublishedPart(Guid partId, CancellationToken cancellationToken)
         {
             var part = await _db.BidLotParts.Include(row => row.BidLot)
                 .FirstOrDefaultAsync(row => row.PublicId == partId && !row.IsRemoved && row.BidLot != null && !row.BidLot.IsRemoved && row.BidLot.PublishedAt != null, cancellationToken);
-            if (part?.BidLot == null || part.Status != BidLotStatuses.Open)
+            if (part?.BidLot == null || part.Status != BidLotStatuses.Open
+                || part.ReviewStatus != OffPlatformContactPolicy.Published
+                || part.BidLot.ReviewStatus != OffPlatformContactPolicy.Published)
             {
                 return null;
             }
@@ -456,23 +499,50 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             return questions.SelectMany(question => new[] { question.LastModified, question.Answer?.LastModified ?? question.LastModified }).Max();
         }
 
-        private static PublicQuestionModel ToPublic(BidLotPartQuestion question)
+        private async Task<PartQaResult?> Blocked(int identityId, CancellationToken cancellationToken)
+        {
+            if (_moderation == null)
+            {
+                return null;
+            }
+
+            var code = await _moderation.BlockCodeAsync(identityId, null, cancellationToken);
+            return code == null
+                ? null
+                : new PartQaResult { StatusCode = 403, Code = code, Message = OffPlatformContactPolicy.BannedMessage };
+        }
+
+        private async Task<bool> Hold(string contentType, string contentId, int authorIdentityId, string text, CancellationToken cancellationToken)
+        {
+            if (_moderation == null)
+            {
+                return false;
+            }
+
+            return await _moderation.HoldAsync(contentType, contentId, authorIdentityId, null, text, cancellationToken);
+        }
+
+        private static PublicQuestionModel ToPublic(BidLotPartQuestion question, bool forAuthor)
         {
             var hidden = question.HiddenByModerator;
+            var held = question.ReviewStatus == OffPlatformContactPolicy.UnderReview;
             var answerHidden = question.Answer?.HiddenByModerator == true;
+            var answerHeld = question.Answer?.ReviewStatus == OffPlatformContactPolicy.UnderReview;
             return new PublicQuestionModel
             {
                 Id = question.PublicId,
                 Author = question.AuthorLabel,
-                Body = hidden ? null : question.Body,
+                Body = hidden || (held && !forAuthor) ? null : question.Body,
                 HiddenByModerator = hidden,
+                ReviewStatus = held ? OffPlatformContactPolicy.UnderReview : OffPlatformContactPolicy.Published,
                 CreatedAt = DateTime.SpecifyKind(question.CreatedDate, DateTimeKind.Utc),
                 UpdatedAt = DateTime.SpecifyKind(question.LastModified, DateTimeKind.Utc),
                 Answer = question.Answer == null ? null : new PublicAnswerModel
                 {
                     Author = "Buyer",
-                    Body = answerHidden || hidden ? null : question.Answer.Body,
+                    Body = answerHidden || hidden || (answerHeld && !forAuthor) ? null : question.Answer.Body,
                     HiddenByModerator = answerHidden || hidden,
+                    ReviewStatus = answerHeld ? OffPlatformContactPolicy.UnderReview : OffPlatformContactPolicy.Published,
                     CreatedAt = DateTime.SpecifyKind(question.Answer.CreatedDate, DateTimeKind.Utc),
                     UpdatedAt = DateTime.SpecifyKind(question.Answer.LastModified, DateTimeKind.Utc)
                 }

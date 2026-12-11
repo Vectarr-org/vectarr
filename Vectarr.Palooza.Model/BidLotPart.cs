@@ -26,6 +26,7 @@ namespace Vectarr.Palooza.Model
         public string? Requirements { get; set; }
         public string? Notes { get; set; }
         public string Status { get; set; } = "open";
+        public string ReviewStatus { get; set; } = "published";
         public string? City { get; set; }
         public string? State { get; set; }
         public string? PostalCode { get; set; }

@@ -25,6 +25,8 @@ namespace Vectarr.Palooza.Model
         public DateTime? PublishedAt { get; set; }
         public DateTime? BidDeadlineUtc { get; set; }
         public DateTime? DeadlineNotifiedAt { get; set; }
+        /// <summary>published, underReview, or removed. Held text is not on the public list.</summary>
+        public string ReviewStatus { get; set; } = "published";
         public virtual ICollection<BidLotPart> Parts { get; set; } = new List<BidLotPart>();
         public virtual ICollection<BidLotFile> ReferenceFiles { get; set; } = new List<BidLotFile>();
     }

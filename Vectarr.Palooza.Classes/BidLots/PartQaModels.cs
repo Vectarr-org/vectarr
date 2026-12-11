@@ -5,6 +5,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string Author { get; set; } = "Buyer";
         public string? Body { get; set; }
         public bool HiddenByModerator { get; set; }
+        public string ReviewStatus { get; set; } = "published";
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
     }
@@ -15,6 +16,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string Author { get; set; } = "";
         public string? Body { get; set; }
         public bool HiddenByModerator { get; set; }
+        public string ReviewStatus { get; set; } = "published";
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public PublicAnswerModel? Answer { get; set; }

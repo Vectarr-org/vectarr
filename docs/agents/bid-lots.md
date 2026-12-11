@@ -156,7 +156,52 @@ Anyone can read questions on a published part. An unpublished part is 404 for qu
 
 `POST /api/bid-lots/parts/{partId}/questions/{questionId}/report` flags a message. `POST /api/admin/bid-lots/questions/{questionId}/hide` hides it. The public body becomes null and `hiddenByModerator` is true. Users cannot delete a question or an answer.
 
-Emails, phone numbers, and URLs in the text are replaced with `[removed]`. The limit is 2000 characters and 30 new questions or answers per account each hour, on top of the 120 requests per minute limiter.
+The limit is 2000 characters and 30 new questions or answers per account each hour, on top of the 120 requests per minute limiter. Contact details are not masked. They are held for review. See the policy below.
+
+## Off-platform contact
+
+`GET /api/public/contact-policy` is anonymous and returns the rule plus the error codes.
+
+Do not put phone numbers, email addresses, links, or messaging handles (WhatsApp, Telegram, WeChat, Instagram, LinkedIn, Skype, `@handles`, or "call me" / "text me" / "reach me at") in lot or part names, descriptions, requirements, notes, manifest free-text columns, questions, answers, bid notes, or messages. This applies to JWT and API-key callers.
+
+A match does not ban the account. It creates a flag and holds that text. Public readers do not see it. The author sees `reviewStatus: "underReview"`. A published part whose own text is held is left off the public list until an admin clears the flag. Questions on a published part stay listed, with `body: null`, until cleared.
+
+Repeated hits are counted on the flag as `authorHitCount`.
+
+A banned account or a banned API key gets **403** `{ "code": "account_banned", "message": "..." }` on create/upload, questions, answers, bids, and messages. A banned key never works again. Banning a user disables all of that user's keys. Their already published parts stay on the public list, and Q&A there is read-only. Pending bids are marked withdrawn. Awarded bids and charged totals are left as they are.
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/api/admin/contact-flags?status=open&contentType=question&authorIdentityId=1` | |
+| GET | `/api/admin/contact-flags/{id}` | full text and match offsets |
+| POST | `/api/admin/contact-flags/{id}/clear` | `{ "reason": "..." }` publishes the content |
+| POST | `/api/admin/contact-flags/{id}/remove` | `{ "reason": "..." }` takes the content down |
+| POST | `/api/admin/accounts/{identityId}/ban` | `{ "reason": "..." }` |
+| POST | `/api/admin/accounts/{identityId}/unban` | `{ "reason": "..." }` |
+| POST | `/api/admin/api-keys/{id}/ban` | `{ "reason": "..." }` |
+| POST | `/api/admin/api-keys/{id}/unban` | `{ "reason": "..." }` |
+| GET | `/api/admin/moderation-audits` | admin, action, reason, timestamp |
+
+These routes require a Vectarr admin JWT. Anyone else gets 403. A missing reason is 400 `reason_required`.
+
+Flag list item:
+
+```json
+{
+  "id": "<flag-uuid>",
+  "contentType": "question",
+  "contentId": "<question-uuid>",
+  "authorIdentityId": 42,
+  "apiKeyId": null,
+  "status": "open",
+  "patterns": ["email"],
+  "snippet": "Email me at shop@example.com",
+  "createdAt": "2026-12-11T12:00:00Z",
+  "authorHitCount": 2
+}
+```
+
+Flag detail adds `fullText` and `matches`: `[{ "pattern": "email", "start": 12, "length": 17 }]`.
 
 `GET /api/public/bid-lots/{partId}/timeline` is the ordered history: `partPublished`, `questionAsked`, `questionEdited`, `answerPosted`, `answerEdited`, `partDetailsChanged`, `deadlineChanged`, `bidReceived` (with `bidCount`), `awarded`, and `contentHidden`. Edits include `priorBody`.
 

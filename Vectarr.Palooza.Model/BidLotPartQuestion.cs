@@ -16,6 +16,7 @@ namespace Vectarr.Palooza.Model
         public string Body { get; set; } = "";
         public bool HiddenByModerator { get; set; }
         public bool Reported { get; set; }
+        public string ReviewStatus { get; set; } = "published";
         public virtual BidLotPartAnswer? Answer { get; set; }
     }
 
@@ -27,6 +28,7 @@ namespace Vectarr.Palooza.Model
         public virtual BidLotPartQuestion? Question { get; set; }
         public string Body { get; set; } = "";
         public bool HiddenByModerator { get; set; }
+        public string ReviewStatus { get; set; } = "published";
     }
 
     [Table("Quote.BidLotPartEvents")]
