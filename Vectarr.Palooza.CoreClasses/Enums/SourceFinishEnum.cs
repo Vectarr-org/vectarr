@@ -13,6 +13,8 @@ namespace Vectarr.Palooza.CoreClasses.Enums
         Polished,
         PowederCoated,
         Brushed,
-        Painted
+        Painted,
+        ZincPlating,
+        ConversionCoat
     }
 }

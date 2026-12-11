@@ -25,6 +25,10 @@ namespace Vectarr.Palooza.CoreClasses.Wrappers
                     return "Polished";
                     case SourceFinishEnum.AsMachined:
                     return "As Machined";
+                case SourceFinishEnum.ZincPlating:
+                    return "Zinc Plating";
+                case SourceFinishEnum.ConversionCoat:
+                    return "Conversion Coat";
                 default:
                     return "";
             }

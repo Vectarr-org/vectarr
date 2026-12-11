@@ -33,6 +33,14 @@ namespace Vectarr.Palooza.CoreClasses.Wrappers
                     return "Titanium";
                 case MaterialEnum.StanelessSteel:
                     return "Staneless Steel";
+                case MaterialEnum.PlasticPP:
+                    return "Plastic PP";
+                case MaterialEnum.PlasticPMMA:
+                    return "Plastic PMMA";
+                case MaterialEnum.PlasticPC:
+                    return "Plastic PC";
+                case MaterialEnum.PlasticPOM:
+                    return "Plastic POM";
                 default:
                     return "";
             }

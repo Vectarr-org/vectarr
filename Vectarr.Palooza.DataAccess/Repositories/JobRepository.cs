@@ -54,6 +54,11 @@ namespace Vectarr.Palooza.DataAccess.Repositories
                 Description = entity.Description,
                 WorkOrderId = entity.WorkOrder != null ? entity.WorkOrder.Id : null,
                 AwardedWorkshopId = entity.WorkOrder != null ? (int?)entity.WorkOrder.WorkshopId : null,
+                ShipToCity = entity.ShipToCity,
+                ShipToState = entity.ShipToState,
+                ShipToPostalCode = entity.ShipToPostalCode,
+                ShipToCountry = entity.ShipToCountry,
+                BidDeadlineUtc = entity.BidDeadlineUtc,
                 RequireQcConfirmation = entity.RequireQcConfirmation,
                 QCPercentage = entity.QCPrecentage,
                 AutoAcceptQcReport = entity.AutoAcceptQcReport
@@ -84,10 +89,27 @@ namespace Vectarr.Palooza.DataAccess.Repositories
 
             entity.RequireQcConfirmation = model.RequireQcConfirmation;
             entity.QCPrecentage = model.QCPercentage;
+            entity.ShipToCity = Clean(model.ShipToCity);
+            entity.ShipToState = Clean(model.ShipToState);
+            entity.ShipToPostalCode = Clean(model.ShipToPostalCode);
+            entity.ShipToCountry = Clean(model.ShipToCountry);
+            entity.BidDeadlineUtc = model.BidDeadlineUtc;
 
             if (model.Id == 0)
             {
                 entity.CreatorId = _unitOfWork.Creator.Id;
+                if (string.IsNullOrWhiteSpace(entity.ShipToCity)
+                    && string.IsNullOrWhiteSpace(entity.ShipToState)
+                    && string.IsNullOrWhiteSpace(entity.ShipToPostalCode)
+                    && string.IsNullOrWhiteSpace(entity.ShipToCountry)
+                    && _unitOfWork.Creator?.Address != null)
+                {
+                    var address = _unitOfWork.Creator.Address;
+                    entity.ShipToCity = address.City;
+                    entity.ShipToState = address.State;
+                    entity.ShipToPostalCode = address.PostalCode;
+                    entity.ShipToCountry = string.IsNullOrWhiteSpace(address.CountryCode) ? null : address.CountryCode;
+                }
             }
 
             var existingImages = entity.Files ?? new List<Image>();
@@ -120,9 +142,35 @@ namespace Vectarr.Palooza.DataAccess.Repositories
             return entity;
         }
 
+        private static string? Clean(string? value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
         protected override void RegisterDependencies()
         {
             RegisterDependentProperty(x => x.Bids, UnitOfWork.Repositories.BidRepository);
+        }
+
+        public void ApplyCheckoutShipTo(int jobId, string? city, string? state, string? postalCode, string? country)
+        {
+            if (string.IsNullOrWhiteSpace(city) && string.IsNullOrWhiteSpace(state)
+                && string.IsNullOrWhiteSpace(postalCode) && string.IsNullOrWhiteSpace(country))
+            {
+                return;
+            }
+
+            var job = GetEntityById(jobId, skipApplicationCheck: true);
+            if (job == null)
+            {
+                return;
+            }
+
+            job.ShipToCity = Clean(city);
+            job.ShipToState = Clean(state);
+            job.ShipToPostalCode = Clean(postalCode);
+            job.ShipToCountry = Clean(country);
+            Update(job);
         }
 
         public List<JobModel> GetWorkshopAvailableJobs()
@@ -133,11 +181,16 @@ namespace Vectarr.Palooza.DataAccess.Repositories
                 .Select(s => s.Capability)
                 .ToList();
 
+            // Keep this aligned with WorkshopOpenJobRules. A pending bid does not hide the job.
+            // Awarded work stays off the list. A bid deadline in the past stays off the list.
             var jobs = GetEntitiesQueryable(skipApplicationCheck: true)
                 .Where(w => w.Status == JobStatusEnum.Published
                 && !w.IsRemoved && !w.ManualPricing
+                && w.WinningBidId == null
+                && !w.Bids.Any(b => !b.IsRemoved && b.Status == BidStatusEnum.Accepted)
+                && (w.BidDeadlineUtc == null || w.BidDeadlineUtc > DateTime.UtcNow)
                 && capabilityValues != null
-                && capabilityValues.Contains(w.ManufacturingType) && w.Bids.Count == 0).OrderByDescending(w => w.CreatedDate)
+                && capabilityValues.Contains(w.ManufacturingType)).OrderByDescending(w => w.CreatedDate)
                 .Select(GetEntityToModelExpression())
                 .ToList();
 

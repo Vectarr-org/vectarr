@@ -67,10 +67,12 @@ namespace Vectarr.Palooza.DataAccess.Repositories
                 {
                     Id = entity.AcceptedBid.Id,
                     EstimatedDaysToComplete = entity.AcceptedBid.EstimatedDaysToComplete,
+                    LeadTimeDays = entity.AcceptedBid.EstimatedDaysToComplete,
                     Amount = entity.AcceptedBid.Amount,
                     Status = entity.AcceptedBid.Status,
                     Notes = entity.AcceptedBid.Notes,
                     Shipping = entity.AcceptedBid.Shipping,
+                    EstimatedShipping = entity.AcceptedBid.Shipping,
                     Taxes = entity.AcceptedBid.Taxes,
                     Tarrifs = entity.AcceptedBid.Tarrifs
                 },

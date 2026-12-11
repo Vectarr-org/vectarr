@@ -24,7 +24,9 @@ namespace Vectarr.Palooza.DataAccess.Repositories
             return entity => new ChatMessageModel
             {
                 Id = entity.Id,
-                Message = entity.Message,
+                Message = entity.HeldForReview ? null : entity.Message,
+                HeldForReview = entity.HeldForReview,
+                ReviewStatus = entity.HeldForReview ? "underReview" : "published",
                 DateCreated = entity.CreatedDate,
                 ProgressStageId = entity.ProgressStageId,
                 CreatorId = entity.CreatorId,
@@ -38,6 +40,7 @@ namespace Vectarr.Palooza.DataAccess.Repositories
         protected override ChatMessage ModelToEntityInternal(ChatMessageModel model, ChatMessage entity)
         {
             entity.Message = model.Message;
+            entity.HeldForReview = model.HeldForReview;
             entity.ProgressStageId = model.ProgressStageId;
             entity.CreatorId = model.CreatorId;
             entity.MessageType = model.MessageType;

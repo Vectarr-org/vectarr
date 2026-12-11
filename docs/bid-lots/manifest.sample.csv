@@ -1,0 +1,6 @@
+part_number,description,qty,material,process,file_name,ship_to_city,ship_to_state,ship_to_postal,ship_to_country,lot_id,lot_name,part_name,process_detail,thickness_mm,size_mm,hands,finish_code,finish_text,finish_lot_id,qty_per_cart,requirements,step_files,dxf_files,pdf_files,file_count,reference_files,paint_note
+MC-048,Turned hub,10,6061-T6,CNC,lots/LOT-04_example/MC-048/MC-048_a.step;lots/LOT-04_example/MC-048/MC-048_b_LH.step,Austin,TX,78702,US,LOT-04,Example turned lot,Hub,,12,40 x 20,LH,,,,,"Deburr the bore.
+Keep the face square.",lots/LOT-04_example/MC-048/MC-048_a.step;lots/LOT-04_example/MC-048/MC-048_b_LH.step,,lots/LOT-04_example/MC-048/MC-048.pdf,3,,matte
+MC-049,Cover plate,4,5052-H32,sheet,lots/LOT-04_example/MC-049/MC-049.dxf,Austin,TX,78702,US,LOT-04,Example turned lot,Cover,,1.5,120 x 40,,,,,,Break the edges.,,lots/LOT-04_example/MC-049/MC-049.dxf,,1,,
+FN-001,Finish pin,6,1018,tube,,,,,,LOT-09,Example finish lot,Pin,cope and bend,,,,,zinc,,,"Mask the threads.
+Quote finish only.",,,,0,,

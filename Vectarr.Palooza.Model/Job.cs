@@ -35,5 +35,14 @@ namespace Vectarr.Palooza.Model
         public int? QCPrecentage { get; set; }
         public bool RequireQcConfirmation { get; set; }
         public bool AutoAcceptQcReport { get; set; }
+
+        /// <summary>Optional ship-to captured for this job. Street is not stored. Shops see city, state, and country only.</summary>
+        public string? ShipToCity { get; set; }
+        public string? ShipToState { get; set; }
+        public string? ShipToPostalCode { get; set; }
+        public string? ShipToCountry { get; set; }
+
+        /// <summary>When set, the job leaves the available-jobs list after this UTC instant.</summary>
+        public DateTime? BidDeadlineUtc { get; set; }
     }
 }

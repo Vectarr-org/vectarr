@@ -30,6 +30,7 @@ namespace Vectarr.Palooza.DataAccess.Repositories
             {
                 Id = entity.Id,
                 EstimatedDaysToComplete = entity.EstimatedDaysToComplete,
+                LeadTimeDays = entity.EstimatedDaysToComplete,
                 Amount = entity.Amount,
                 Status = entity.Status,
                 Notes = entity.Notes,
@@ -39,6 +40,7 @@ namespace Vectarr.Palooza.DataAccess.Repositories
                 Workshop = new WorkshopModel() { Id = entity.Workshop.Id, Name = entity.Workshop.Name },
                 DateCreated = entity.CreatedDate,
                 Shipping = entity.Shipping,
+                EstimatedShipping = entity.Shipping,
                 Taxes = entity.Taxes,
                 Tarrifs = entity.Tarrifs
             };
@@ -60,10 +62,10 @@ namespace Vectarr.Palooza.DataAccess.Repositories
             entity.Notes = model.Notes;
             entity.Status = model.Status;
             entity.Amount = model.Amount;
-            entity.EstimatedDaysToComplete = model.EstimatedDaysToComplete;
+            entity.EstimatedDaysToComplete = model.LeadTimeDays ?? model.EstimatedDaysToComplete;
             entity.JobId = model.Job.Id;
             entity.WorkshopId = model.Workshop.Id;
-            entity.Shipping = model.Shipping;
+            entity.Shipping = model.EstimatedShipping ?? model.Shipping;
             entity.Taxes = model.Taxes;
             entity.Tarrifs = model.Tarrifs;
             return entity;

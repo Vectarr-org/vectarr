@@ -1,6 +1,7 @@
 ﻿using Vectarr.Palooza.ApiBusiness.IServices;
 using Vectarr.Palooza.ApiBusiness.Services;
 using Vectarr.Palooza.Classes.Api;
+using Vectarr.Palooza.Classes.Files;
 using Vectarr.Palooza.DataAccess;
 using Vectarr.Palooza.Exceptions;
 using Microsoft.AspNetCore.Authorization;
@@ -33,13 +34,34 @@ namespace Vectarr.Palooza.WebApi.Controllers
 
         [HttpPost]
         [Route("UploadImage")]
-        [AllowAnonymous]
+        [RequestSizeLimit(UploadFileRules.MaxBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = UploadFileRules.MaxBytes)]
         public async Task<ImageModel> UploadImage()
         {
             try
             {
+                if (HttpContext.Request.Form.Files.Count == 0)
+                {
+                    throw new ErrorValidationException("A file is required.");
+                }
+
                 var file = HttpContext.Request.Form.Files[0];
-                if (file != null && file.Length > 0)
+                if (file == null || file.Length <= 0)
+                {
+                    throw new ErrorValidationException("A file is required.");
+                }
+
+                if (file.Length > UploadFileRules.MaxBytes)
+                {
+                    throw new ErrorValidationException("File is larger than 30 MB.");
+                }
+
+                if (!UploadFileRules.IsAllowed(file.FileName))
+                {
+                    throw new ErrorValidationException("This file type is not allowed. Use an image, PDF, or CAD file (STEP, IGES, STL, DXF, DWG).");
+                }
+
+                if (file.Length > 0)
                 {
                     using (var fileStream = file.OpenReadStream())
                     {

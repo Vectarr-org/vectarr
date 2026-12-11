@@ -18,6 +18,9 @@ namespace Vectarr.Palooza.CoreClasses.Enums
         Copper,
         Titanium,
         StanelessSteel,
-
+        PlasticPP,
+        PlasticPMMA,
+        PlasticPC,
+        PlasticPOM
     }
 }

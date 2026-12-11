@@ -1,0 +1,630 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vectarr bid lots",
+    "version": "1.0.0",
+    "description": "Buyer RFQs and the anonymous Open for bidding library. Live full spec: https://api.vectarr.com/openapi.json. Do not call https://vectarr.com/openapi.json; that host serves the Angular app."
+  },
+  "servers": [{ "url": "https://api.vectarr.com" }],
+  "tags": [
+    { "name": "Public" },
+    { "name": "Bid lots" },
+    { "name": "API keys" },
+    { "name": "Admin" },
+    { "name": "Webhooks" },
+    { "name": "Questions" }
+  ],
+  "paths": {
+    "/api/public/contact-policy": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getContactPolicy",
+        "summary": "Off-platform contact rule and error codes. No contact details in uploads, questions, answers, or messages.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Policy text. content_under_review means the text was saved and is hidden from the public. account_banned is HTTP 403.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "policy": "Do not put off-platform contact information in uploads, questions, answers, or messages.",
+                  "errorCodes": {
+                    "account_banned": "This account is banned and cannot create listings, ask or answer questions, bid, or send messages.",
+                    "content_under_review": "The content was saved and is held for review."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/contact-flags": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "listContactFlags",
+        "summary": "Vectarr admin. Filter with status, contentType, and authorIdentityId.",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "cleared", "removed"] } },
+          { "name": "contentType", "in": "query", "schema": { "type": "string" } },
+          { "name": "authorIdentityId", "in": "query", "schema": { "type": "integer" } }
+        ],
+        "responses": { "200": { "description": "Flag summaries with authorHitCount. No full text." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "getContactFlag",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Full text plus matches[{pattern,start,length}] for highlighting." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}/clear": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "clearContactFlag",
+        "summary": "Publish the held content. Reason is required and audited.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Shop name, not a contact" } } } },
+        "responses": { "204": { "description": "Cleared." }, "400": { "description": "reason_required" }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/contact-flags/{id}/remove": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "removeFlaggedContent",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Off-platform contact" } } } },
+        "responses": { "204": { "description": "Content removed from public view." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/accounts/{identityId}/ban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "banAccount",
+        "summary": "Ban the account, disable its API keys, and withdraw pending bids. Awarded work is unchanged.",
+        "parameters": [{ "name": "identityId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Repeated contact attempts" } } } },
+        "responses": { "204": { "description": "Banned." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/accounts/{identityId}/unban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unbanAccount",
+        "parameters": [{ "name": "identityId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Appeal accepted" } } } },
+        "responses": { "204": { "description": "Unbanned. Keys that were disabled by the account ban work again." } }
+      }
+    },
+    "/api/admin/api-keys/{id}/ban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "banApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Key posted a phone number" } } } },
+        "responses": { "204": { "description": "Key banned. It never authenticates again until unbanned." } }
+      }
+    },
+    "/api/admin/api-keys/{id}/unban": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unbanApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "reason": "Appeal accepted" } } } },
+        "responses": { "204": { "description": "Key unbanned." } }
+      }
+    },
+    "/api/admin/moderation-audits": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "listModerationAudits",
+        "responses": { "200": { "description": "audits[{id, adminIdentityId, action, targetType, targetId, reason, at}]" } }
+      }
+    },
+    "/api/public/bid-lots": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "listPublicBidLots",
+        "summary": "Published open parts for the instant-quote library.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "One card per published open part. No customer, shop, postal code, cost, markup, or price.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "lots": [
+                    {
+                      "id": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31",
+                      "name": "Hub",
+                      "partNumber": "MC-048",
+                      "process": "CNC",
+                      "processKind": "cnc",
+                      "material": "6061-T6",
+                      "quantity": 10,
+                      "city": "Austin",
+                      "state": "TX",
+                      "country": "US",
+                      "status": "open"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}/questions": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "listPartQuestions",
+        "summary": "Public questions and the buyer answer for one published part. Supports If-None-Match and updatedSince.",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "description": "Part id." } },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Questions. Authors are Shop N or Buyer. No names, email, postal code, or prices.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "questions": [
+                    {
+                      "id": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90",
+                      "author": "Shop 1",
+                      "body": "What tolerance is required?",
+                      "hiddenByModerator": false,
+                      "createdAt": "2026-12-11T12:00:00Z",
+                      "updatedAt": "2026-12-11T12:00:00Z",
+                      "answer": { "author": "Buyer", "body": "Plus or minus 0.1 mm.", "hiddenByModerator": false, "createdAt": "2026-12-11T12:10:00Z", "updatedAt": "2026-12-11T12:10:00Z" }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": { "description": "Not modified." },
+          "404": { "description": "Unpublished or unknown part." }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}/timeline": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getPartTimeline",
+        "summary": "Ordered public history for one published part.",
+        "security": [],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events in time order. Types include partPublished, questionAsked, questionEdited, answerPosted, answerEdited, deadlineChanged, bidReceived, awarded, contentHidden.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "events": [
+                    { "id": "a1", "type": "partPublished", "at": "2026-12-11T11:00:00Z" },
+                    { "id": "a2", "type": "questionAsked", "at": "2026-12-11T12:00:00Z", "actor": "Shop 1", "questionId": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90", "body": "What tolerance is required?" },
+                    { "id": "a3", "type": "answerPosted", "at": "2026-12-11T12:10:00Z", "actor": "Buyer", "questionId": "6d5b2a14-1c0e-4a3b-9f21-0c5b6a7d8e90", "body": "Plus or minus 0.1 mm." },
+                    { "id": "a4", "type": "bidReceived", "at": "2026-12-11T13:00:00Z", "bidCount": 1 }
+                  ]
+                }
+              }
+            }
+          },
+          "404": { "description": "Unpublished or unknown part." }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getPublicBidLot",
+        "summary": "One published part card. id is the part UUID from the list.",
+        "security": [],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The same card as in the list." },
+          "404": { "description": "Unknown, unpublished, or not a part id." }
+        }
+      }
+    },
+    "/api/bid-lots": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "createBidLot",
+        "summary": "Create lots from a JSON manifest. Not public until an admin publishes the lot.",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Pilot bracket set",
+                "clientReference": "agent-run-42",
+                "shipTo": { "city": "Austin", "state": "TX", "postalCode": "78702", "country": "US" },
+                "parts": [
+                  { "partNumber": "BRK-001", "partName": "Bracket", "quantity": 10, "material": "6061-T6", "process": "CNC milling" }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created. Body is a bid lot report with lots[]." },
+          "200": { "description": "Idempotent replay." },
+          "409": { "description": "clientReference or Idempotency-Key was already used for a different body." },
+          "422": { "description": "Validation failed. Nothing was saved." }
+        }
+      },
+      "get": {
+        "tags": ["Bid lots"],
+        "operationId": "listMyBidLots",
+        "summary": "The signed-in buyer's lots.",
+        "parameters": [
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "default": 25 } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": { "description": "{ lots, page, pageSize } and an ETag." },
+          "304": { "description": "Not modified." }
+        }
+      }
+    },
+    "/api/bid-lots/bulk": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "bulkBidLot",
+        "summary": "Zip, or a manifest file plus loose files. Query dryRun=true validates only.",
+        "parameters": [
+          { "name": "dryRun", "in": "query", "schema": { "type": "boolean", "default": false } },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "archive": { "type": "string", "format": "binary", "description": "Zip with manifest.csv or manifest.json, optional lots.csv, and part files." },
+                  "manifest": { "type": "string", "format": "binary" },
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "name": { "type": "string" },
+                  "clientReference": { "type": "string" },
+                  "city": { "type": "string" },
+                  "state": { "type": "string" },
+                  "postalCode": { "type": "string" },
+                  "country": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Dry run, or an identical retry. See the report schema." },
+          "201": { "description": "Lots created." },
+          "409": { "description": "Idempotency conflict." },
+          "422": { "description": "Validation failed. Nothing was saved." }
+        }
+      }
+    },
+    "/api/bid-lots/validate": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "validateBidLot",
+        "summary": "Always a dry run of /bulk.",
+        "responses": { "200": { "description": "Report. valid is false when the agent should fix the manifest and retry." } }
+      }
+    },
+    "/api/bid-lots/{id}": {
+      "get": {
+        "tags": ["Bid lots"],
+        "operationId": "getMyBidLot",
+        "summary": "One lot with parts, files, ship-to, and buyer-visible bids.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": { "description": "Buyer lot. Bids omit supplier, workshop, unit cost, and markup." },
+          "304": { "description": "Not modified." },
+          "404": { "description": "Missing, or owned by someone else." }
+        }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "askPartQuestion",
+        "summary": "Shop JWT or shop API key. Fires qa.question_posted to the buyer.",
+        "parameters": [{ "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "What tolerance is required?" } } } },
+        "responses": { "201": { "description": "The public question. Author is Shop N." }, "403": { "description": "Not a shop, or the buyer tried to ask." }, "404": { "description": "Part is not published and open." }, "429": { "description": "More than 30 questions in an hour." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "editPartQuestion",
+        "summary": "The asking shop edits its question. The previous text stays on the timeline.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "What tolerance on the bore?" } } } },
+        "responses": { "200": { "description": "Updated question." }, "403": { "description": "Not the shop that asked." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}/answer": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "answerPartQuestion",
+        "summary": "Owning buyer JWT or API key. Author is Buyer. Fires qa.answer_posted to shops that asked or bid.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "body": "Plus or minus 0.1 mm." } } } },
+        "responses": { "201": { "description": "First answer." }, "200": { "description": "Answer edited." }, "403": { "description": "Not the owning buyer." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/questions/{questionId}/report": {
+      "post": {
+        "tags": ["Questions"],
+        "operationId": "reportPartQuestion",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "204": { "description": "Flagged for review." } }
+      }
+    },
+    "/api/bid-lots/{id}/deadline": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "setBidLotDeadline",
+        "summary": "Set, extend, or clear the lot bid deadline. A YYYY-MM-DD value means 23:59:59 UTC that day.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "bidDeadline": "2026-12-31" } } }
+        },
+        "responses": { "200": { "description": "Updated buyer lot." }, "400": { "description": "Unparseable deadline." }, "404": { "description": "Not your lot." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/bids": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "placePartBid",
+        "summary": "Shop JWT or API key. amount is the price. leadTimeDays is the lead time. estimatedShipping is estimated shipping and is not added to amount. Null estimatedShipping is allowed.",
+        "parameters": [{ "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "amount": 40, "leadTimeDays": 12, "estimatedShipping": 15 } } } },
+        "responses": { "201": { "description": "Shop view: public part fields (city, state, country) and only this shop's bids. amount is the price. estimatedShipping is estimated shipping and is not added to amount. No other shop's bid and no buyer postal code." }, "403": { "description": "shop_required or account_banned" } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/bids/{bidId}": {
+      "put": {
+        "tags": ["Bid lots"],
+        "operationId": "updatePartBid",
+        "summary": "Shop JWT or API key. Update price, leadTimeDays, or estimated shipping. estimatedShipping is display only.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "estimatedShipping": 22 } } } },
+        "responses": { "200": { "description": "This shop's bids only. Another shop gets 403." }, "403": { "description": "shop_required, or not the shop that placed the bid." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/bids/{bidId}/withdraw": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "withdrawPartBid",
+        "summary": "The shop that placed the bid withdraws it. Awarded bids stay. estimatedShipping is not charged.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "This shop's bids only." }, "403": { "description": "shop_required, or not the owning shop." }, "409": { "description": "Awarded bid." } }
+      }
+    },
+    "/api/bid-lots/{id}/parts/{partId}/bids/{bidId}/accept": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "acceptBid",
+        "summary": "Buyer accepts one bid. Fires bid.accepted and lot.status_changed.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Updated lot." }, "404": { "description": "Not found." } }
+      }
+    },
+    "/api/bid-lots/{id}/cancel": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "cancelBidLot",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Cancelled lot." }, "404": { "description": "Not found." } }
+      }
+    },
+    "/api/buyer/api-keys": {
+      "post": {
+        "tags": ["API keys"],
+        "operationId": "createBuyerApiKey",
+        "summary": "JWT only. Returns the secret once.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "name": "quoting agent" } } }
+        },
+        "responses": { "201": { "description": "Key metadata plus secret." } }
+      },
+      "get": {
+        "tags": ["API keys"],
+        "operationId": "listBuyerApiKeys",
+        "summary": "Prefixes and dates. No secrets.",
+        "responses": { "200": { "description": "{ keys: [...] }" } }
+      }
+    },
+    "/api/buyer/api-keys/{id}/revoke": {
+      "post": {
+        "tags": ["API keys"],
+        "operationId": "revokeBuyerApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Revoked." }, "404": { "description": "Not your key." } }
+      }
+    },
+    "/api/buyer/webhooks": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "createBuyerWebhook",
+        "summary": "Register a webhook. Rejects private and loopback URLs. secret is returned once.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "url": "https://example.com/hooks/vectarr", "apiKeyId": null } } }
+        },
+        "responses": { "201": { "description": "{ id, url, apiKeyId, secret, createdAt }" }, "400": { "description": "URL blocked." } }
+      },
+      "get": {
+        "tags": ["Webhooks"],
+        "operationId": "listBuyerWebhooks",
+        "summary": "Registered hooks. No secrets.",
+        "responses": { "200": { "description": "{ webhooks: [...] }" } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/ping": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "pingBuyerWebhook",
+        "summary": "Deliver a webhook.ping event now.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Latest delivery state." }, "404": { "description": "Not your hook." } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/deliveries": {
+      "get": {
+        "tags": ["Webhooks"],
+        "operationId": "listWebhookDeliveries",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Delivery log. No signing secret." } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/revoke": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "revokeBuyerWebhook",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Revoked." }, "404": { "description": "Not your hook." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/parts/{partId}/bids": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "recordReceivedBid",
+        "summary": "Admin records a received bid and fires bid.received. No supplier field.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "amount": 40, "currency": "usd", "leadTimeDays": 12, "estimatedShipping": 15, "notes": "Quoted as drawn" } } },
+        "description": "amount is the price. leadTimeDays is the lead time. estimatedShipping is estimated shipping quoted by the shop and is not added to amount."
+        },
+        "responses": { "200": { "description": "{ id }" }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown part." } }
+      }
+    },
+    "/api/admin/bid-lots/questions/{questionId}/hide": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "hidePartQuestion",
+        "summary": "Hide a question and its answer. Public text becomes null and hiddenByModerator is true.",
+        "parameters": [{ "name": "questionId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Hidden." }, "403": { "description": "Not an admin." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/publish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "publishBidLot",
+        "summary": "Vectarr admin JWT. Makes the lot's open parts appear on the public library.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "description": "Lot id, not part id." } }],
+        "responses": { "204": { "description": "Published." }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown lot." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/unpublish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unpublishBidLot",
+        "summary": "Removes the lot from the public library.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Unpublished." }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown lot." } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key" }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "maxLength": 200 }
+      },
+      "IfNoneMatch": { "name": "If-None-Match", "in": "header", "required": false, "schema": { "type": "string" } }
+    },
+    "schemas": {
+      "BidLotReport": {
+        "type": "object",
+        "properties": {
+          "valid": { "type": "boolean" },
+          "dryRun": { "type": "boolean" },
+          "created": { "type": "boolean" },
+          "replayed": { "type": "boolean" },
+          "requestHash": { "type": "string" },
+          "lot": { "description": "Present when exactly one lot was written." },
+          "lots": { "type": "array", "items": { "type": "object" } },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "partCount": { "type": "integer" },
+              "matchedFileCount": { "type": "integer" },
+              "errorCount": { "type": "integer" },
+              "warningCount": { "type": "integer" }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "severity": { "type": "string", "enum": ["error", "warning"] },
+                "code": { "type": "string", "description": "badRow, duplicatePart, missingFile, unmatchedFile, noFile, badExtension, emptyFile, manifest, archive, ambiguousFile, catalog, conflict" },
+                "row": { "type": "integer" },
+                "partNumber": { "type": "string" },
+                "file": { "type": "string" },
+                "message": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [{ "bearer": [] }, { "apiKey": [] }]
+}

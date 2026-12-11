@@ -1,6 +1,8 @@
 ﻿using Vectarr.Palooza.Classes.Api;
+using Vectarr.Palooza.Classes.BidLots;
 using Vectarr.Palooza.CoreClasses.Enums;
 using Vectarr.Palooza.DataAccess;
+using Vectarr.Palooza.Exceptions;
 
 namespace Vectarr.Palooza.ApiBusiness.Services.WorkshopServices
 {
@@ -10,6 +12,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.WorkshopServices
         public BidServices(IUnitOfWork unitOfWork) : base(unitOfWork, unitOfWork.Repositories.BidRepository)
         {
             _unitOfWork = unitOfWork;
+        }
+
+        public override BidModel Save(BidModel item, bool doValidation = false, bool saveInternal = false)
+        {
+            if (_unitOfWork.WriteBlockCode() == OffPlatformContactPolicy.BannedCode)
+            {
+                throw new ErrorValidationException(OffPlatformContactPolicy.BannedCode);
+            }
+
+            return base.Save(item, doValidation, saveInternal);
         }
 
         public WorkOrderModel AcceptBid(int bidId)

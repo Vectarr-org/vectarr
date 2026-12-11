@@ -47,5 +47,11 @@ namespace Vectarr.Palooza.Classes.Api
         public int? QCPercentage { get; set; }
         public bool RequireQcConfirmation { get; set; }
         public bool AutoAcceptQcReport { get; set; }
+
+        public string? ShipToCity { get; set; }
+        public string? ShipToState { get; set; }
+        public string? ShipToPostalCode { get; set; }
+        public string? ShipToCountry { get; set; }
+        public DateTime? BidDeadlineUtc { get; set; }
     }
 }
