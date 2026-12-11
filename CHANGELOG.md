@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The EF model snapshot builds, and it matches the current database model, so `dotnet ef database update` can apply migrations. A test loads that snapshot and checks `Database.HasPendingModelChanges`.
 - The customer project page no longer includes who edited a line. `GET /api/public/projects/{token}` omits `changedBy` (the admin's name or email). That name stays on the admin project payload. Lead time, shipping, customer notes, and option labels that contain an email address, phone number, or web address are rejected on save. If one of those values is already stored, the public payload leaves it out. File links are unchanged.
 
 ### Changed
