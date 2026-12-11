@@ -133,11 +133,15 @@ namespace Vectarr.Palooza.DataAccess.Repositories
                 .Select(s => s.Capability)
                 .ToList();
 
+            // Keep this aligned with WorkshopOpenJobRules. A pending bid does not hide the job.
+            // Awarded work (winning bid or an accepted bid) stays off the list. There is no deadline column.
             var jobs = GetEntitiesQueryable(skipApplicationCheck: true)
                 .Where(w => w.Status == JobStatusEnum.Published
                 && !w.IsRemoved && !w.ManualPricing
+                && w.WinningBidId == null
+                && !w.Bids.Any(b => !b.IsRemoved && b.Status == BidStatusEnum.Accepted)
                 && capabilityValues != null
-                && capabilityValues.Contains(w.ManufacturingType) && w.Bids.Count == 0).OrderByDescending(w => w.CreatedDate)
+                && capabilityValues.Contains(w.ManufacturingType)).OrderByDescending(w => w.CreatedDate)
                 .Select(GetEntityToModelExpression())
                 .ToList();
 

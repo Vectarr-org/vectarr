@@ -1,0 +1,665 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.Context;
+using Vectarr.Palooza.Model;
+
+namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
+{
+    public sealed class BidLotSubmitFile
+    {
+        public string RelativePath { get; init; } = "";
+        public long Length { get; init; }
+        public string Sha256 { get; init; } = "";
+        public Func<Stream>? Open { get; init; }
+    }
+
+    public sealed class BidLotSubmitRequest
+    {
+        public int OwnerIdentityId { get; init; }
+        public bool DryRun { get; init; }
+        public string? IdempotencyKey { get; init; }
+        public string Route { get; init; } = "POST /api/bid-lots/bulk";
+        public string? ManifestText { get; init; }
+        public string? ManifestFormat { get; init; }
+        public string? CatalogText { get; init; }
+        public string? LotJsonText { get; init; }
+        public BidLotManifestDocument? FormDefaults { get; init; }
+        public IReadOnlyList<BidLotSubmitFile> Files { get; init; } = [];
+    }
+
+    public sealed class BidLotCommandResult
+    {
+        public int StatusCode { get; init; }
+        public BidLotBulkResult? Bulk { get; init; }
+        public BidLotBuyerModel? Lot { get; init; }
+        public string? Message { get; init; }
+        public string? ETag { get; init; }
+        public bool NotModified { get; init; }
+    }
+
+    public sealed class BidLotService
+    {
+        private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        private readonly VectarrPostgresDBContext _db;
+        private readonly IBidLotFileStore _files;
+        private readonly ILogger<BidLotService> _logger;
+
+        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger)
+        {
+            _db = db;
+            _files = files;
+            _logger = logger;
+        }
+
+        public async Task<BidLotCommandResult> SubmitAsync(BidLotSubmitRequest request, CancellationToken cancellationToken)
+        {
+            var incoming = request.Files.Select(file => new BidLotIncomingFile
+            {
+                RelativePath = file.RelativePath,
+                FileName = Path.GetFileName(file.RelativePath.Replace('\\', '/')),
+                Length = file.Length,
+                Sha256 = file.Sha256
+            }).ToList();
+            var assembly = BidLotAssembler.Assemble(
+                request.ManifestText,
+                request.ManifestFormat,
+                request.CatalogText,
+                request.LotJsonText,
+                request.FormDefaults,
+                incoming);
+            var bulk = Report(assembly, request.DryRun);
+
+            if (!request.DryRun && !string.IsNullOrEmpty(request.IdempotencyKey))
+            {
+                var record = await _db.ApiIdempotencyRecords.FirstOrDefaultAsync(
+                    row => row.OwnerIdentityId == request.OwnerIdentityId
+                        && row.Route == request.Route
+                        && row.Key == request.IdempotencyKey
+                        && !row.IsRemoved,
+                    cancellationToken);
+                var decision = IdempotencyRules.Decide(record?.RequestHash, assembly.RequestHash ?? "");
+                if (decision == IdempotencyRules.Decision.Conflict)
+                {
+                    return new BidLotCommandResult
+                    {
+                        StatusCode = 409,
+                        Message = "Idempotency-Key was already used for a different request."
+                    };
+                }
+
+                if (decision == IdempotencyRules.Decision.Replay && record != null)
+                {
+                    var replayed = await LoadOwnedAsync(request.OwnerIdentityId, ParseIds(record.LotPublicIds), cancellationToken);
+                    return Replay(replayed, bulk);
+                }
+            }
+
+            var references = assembly.Lots
+                .Select(lot => lot.ClientReference)
+                .Where(reference => !string.IsNullOrWhiteSpace(reference))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var existing = references.Count == 0
+                ? []
+                : await Owned(request.OwnerIdentityId)
+                    .Where(lot => lot.ClientReference != null && references.Contains(lot.ClientReference))
+                    .ToListAsync(cancellationToken);
+
+            foreach (var lot in assembly.Lots)
+            {
+                if (string.IsNullOrWhiteSpace(lot.ClientReference))
+                {
+                    continue;
+                }
+
+                var prior = existing.FirstOrDefault(row =>
+                    string.Equals(row.ClientReference, lot.ClientReference, StringComparison.Ordinal));
+                if (prior == null)
+                {
+                    continue;
+                }
+
+                if (!string.Equals(prior.ManifestHash, assembly.RequestHash, StringComparison.Ordinal))
+                {
+                    if (request.DryRun)
+                    {
+                        bulk.Valid = false;
+                        bulk.Issues.Add(new BidLotIssue
+                        {
+                            Severity = BidLotIssueSeverity.Error,
+                            Code = "conflict",
+                            Message = "clientReference \"" + lot.ClientReference + "\" already belongs to a different bid lot."
+                        });
+                        bulk.Summary.ErrorCount++;
+                        continue;
+                    }
+
+                    return new BidLotCommandResult
+                    {
+                        StatusCode = 409,
+                        Message = "clientReference \"" + lot.ClientReference + "\" already belongs to a different bid lot.",
+                        Lot = null
+                    };
+                }
+            }
+
+            if (request.DryRun || assembly.HasErrors || bulk.Issues.Exists(issue => issue.Severity == BidLotIssueSeverity.Error))
+            {
+                bulk.Valid = !bulk.Issues.Exists(issue => issue.Severity == BidLotIssueSeverity.Error);
+                return new BidLotCommandResult
+                {
+                    StatusCode = request.DryRun ? 200 : 422,
+                    Bulk = bulk
+                };
+            }
+
+            var toCreate = assembly.Lots.Where(lot => existing.All(row =>
+                !string.Equals(row.ClientReference, lot.ClientReference, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(lot.ClientReference))).ToList();
+            var created = new List<BidLot>();
+            foreach (var document in toCreate)
+            {
+                created.Add(await PersistLotAsync(request, document, assembly, cancellationToken));
+            }
+
+            if (!string.IsNullOrEmpty(request.IdempotencyKey))
+            {
+                var ids = existing.Select(lot => lot.PublicId).Concat(created.Select(lot => lot.PublicId));
+                _db.ApiIdempotencyRecords.Add(new ApiIdempotencyRecord
+                {
+                    OwnerIdentityId = request.OwnerIdentityId,
+                    Key = request.IdempotencyKey,
+                    Route = request.Route,
+                    RequestHash = assembly.RequestHash ?? "",
+                    LotPublicIds = string.Join(",", ids)
+                });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            var all = await LoadOwnedAsync(
+                request.OwnerIdentityId,
+                existing.Select(lot => lot.PublicId).Concat(created.Select(lot => lot.PublicId)).ToList(),
+                cancellationToken);
+            bulk.Valid = true;
+            bulk.Created = created.Count > 0;
+            bulk.Replayed = existing.Count > 0;
+            bulk.Lots = all.Select(BidLotMapper.ToBuyer).ToList();
+            bulk.Lot = bulk.Lots.Count == 1 ? bulk.Lots[0] : null;
+            _logger.LogInformation("Bid lot upload for identity {IdentityId} created {Created} and replayed {Replayed}.",
+                request.OwnerIdentityId, created.Count, existing.Count);
+            return new BidLotCommandResult
+            {
+                StatusCode = created.Count > 0 ? 201 : 200,
+                Bulk = bulk
+            };
+        }
+
+        public async Task<BidLotCommandResult> GetAsync(int ownerIdentityId, Guid publicId, string? ifNoneMatch, DateTime? updatedSince, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, publicId, cancellationToken);
+            if (lot == null)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            var updated = BidLotMapper.UpdatedAt(lot);
+            var etag = BidLotEtag.Format(lot.PublicId, updated);
+            if (BidLotEtag.IsNotModified(ifNoneMatch, etag, updatedSince, updated))
+            {
+                return new BidLotCommandResult { StatusCode = 304, ETag = etag, NotModified = true };
+            }
+
+            return new BidLotCommandResult
+            {
+                StatusCode = 200,
+                Lot = BidLotMapper.ToBuyer(lot),
+                ETag = etag
+            };
+        }
+
+        public async Task<(int StatusCode, BidLotListResponse? Body, string ETag, bool NotModified)> ListPageAsync(
+            int ownerIdentityId, DateTime? updatedSince, string? ifNoneMatch, int page, int pageSize, CancellationToken cancellationToken)
+        {
+            page = page < 1 ? 1 : page;
+            pageSize = pageSize < 1 ? 25 : Math.Min(pageSize, 100);
+            var lots = await WithChildren(Owned(ownerIdentityId)).OrderByDescending(lot => lot.LastModified).ToListAsync(cancellationToken);
+            var newest = lots.Count == 0 ? (DateTime?)null : lots.Max(BidLotMapper.UpdatedAt);
+            var etag = BidLotEtag.FormatList(newest);
+            if (BidLotEtag.IsNotModified(ifNoneMatch, etag, null, newest ?? DateTime.MinValue)
+                || (updatedSince.HasValue && (newest == null || newest <= SpecifyUtc(updatedSince.Value))))
+            {
+                if (!string.IsNullOrWhiteSpace(ifNoneMatch) || updatedSince.HasValue)
+                {
+                    return (304, null, etag, true);
+                }
+            }
+
+            if (updatedSince.HasValue)
+            {
+                var since = SpecifyUtc(updatedSince.Value);
+                lots = lots.Where(lot => BidLotMapper.UpdatedAt(lot) > since).ToList();
+            }
+
+            return (200, new BidLotListResponse
+            {
+                Page = page,
+                PageSize = pageSize,
+                Lots = lots.Skip((page - 1) * pageSize).Take(pageSize).Select(BidLotMapper.ToSummary).ToList()
+            }, etag, false);
+        }
+
+        public async Task<BidLotCommandResult> CancelAsync(int ownerIdentityId, Guid publicId, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, publicId, cancellationToken);
+            if (lot == null)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            var now = DateTime.UtcNow;
+            lot.Status = BidLotStatuses.Cancelled;
+            lot.LastModified = now;
+            foreach (var part in lot.Parts.Where(part => !part.IsRemoved && part.Status == BidLotStatuses.Open))
+            {
+                part.Status = BidLotStatuses.Cancelled;
+                part.LastModified = now;
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
+        }
+
+        public async Task<PublicBidLotListResponse> ListPublicAsync(CancellationToken cancellationToken)
+        {
+            var lots = await WithChildren(_db.BidLots.AsNoTracking())
+                .Where(lot => lot.PublishedAt != null && !lot.IsRemoved && lot.Status == BidLotStatuses.Open)
+                .ToListAsync(cancellationToken);
+            return new PublicBidLotListResponse
+            {
+                Lots = lots
+                    .SelectMany(lot => lot.Parts.Where(part => !part.IsRemoved && part.Status == BidLotStatuses.Open)
+                        .Select(part => BidLotMapper.ToPublic(lot, part)))
+                    .OrderBy(card => card.Name, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(card => card.Id, StringComparer.Ordinal)
+                    .ToList()
+            };
+        }
+
+        public async Task<PublicBidLotCard?> GetPublicAsync(string id, CancellationToken cancellationToken)
+        {
+            if (!Guid.TryParse(id, out var publicId))
+            {
+                return null;
+            }
+
+            var part = await _db.BidLotParts.AsNoTracking()
+                .Include(row => row.BidLot)
+                .FirstOrDefaultAsync(row => row.PublicId == publicId && !row.IsRemoved, cancellationToken);
+            if (part?.BidLot == null || part.BidLot.IsRemoved || part.BidLot.PublishedAt == null)
+            {
+                return null;
+            }
+
+            return BidLotMapper.ToPublic(part.BidLot, part);
+        }
+
+        public async Task<bool> SetPublishedAsync(Guid publicId, bool publish, CancellationToken cancellationToken)
+        {
+            var lot = await _db.BidLots.FirstOrDefaultAsync(row => row.PublicId == publicId && !row.IsRemoved, cancellationToken);
+            if (lot == null)
+            {
+                return false;
+            }
+
+            lot.PublishedAt = publish ? lot.PublishedAt ?? DateTime.UtcNow : null;
+            lot.LastModified = DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        private async Task<BidLot> PersistLotAsync(BidLotSubmitRequest request, BidLotManifestDocument document, BidLotAssembler.Result assembly, CancellationToken cancellationToken)
+        {
+            var lot = new BidLot
+            {
+                PublicId = Guid.NewGuid(),
+                OwnerIdentityId = request.OwnerIdentityId,
+                ReferenceNumber = await NextReferenceAsync(cancellationToken),
+                ClientReference = document.ClientReference,
+                Name = document.Name ?? "Bid lot",
+                Status = BidLotStatuses.Open,
+                Notes = document.Notes,
+                Kind = document.Kind,
+                Process = document.Process,
+                Folder = document.Folder,
+                City = document.ShipTo?.City,
+                State = document.ShipTo?.State,
+                PostalCode = document.ShipTo?.PostalCode,
+                Country = document.ShipTo?.Country,
+                ManifestHash = assembly.RequestHash,
+                PublishedAt = null
+            };
+            var order = 1;
+            foreach (var partDocument in document.Parts)
+            {
+                var part = new BidLotPart
+                {
+                    PublicId = Guid.NewGuid(),
+                    ClientReference = partDocument.ClientReference,
+                    PartNumber = partDocument.PartNumber ?? "",
+                    PartName = partDocument.PartName,
+                    Description = partDocument.Description,
+                    Quantity = partDocument.Quantity ?? 1,
+                    Material = partDocument.Material,
+                    Process = partDocument.Process,
+                    ProcessDetail = partDocument.ProcessDetail,
+                    ThicknessMm = partDocument.ThicknessMm,
+                    SizeMm = partDocument.SizeMm,
+                    Hands = partDocument.Hands,
+                    FinishCode = partDocument.FinishCode,
+                    FinishText = partDocument.FinishText,
+                    FinishLotId = partDocument.FinishLotId,
+                    QtyPerCart = partDocument.QtyPerCart,
+                    Requirements = partDocument.Requirements,
+                    Notes = partDocument.Notes,
+                    Status = BidLotStatuses.Open,
+                    City = partDocument.ShipTo?.City,
+                    State = partDocument.ShipTo?.State,
+                    PostalCode = partDocument.ShipTo?.PostalCode,
+                    Country = partDocument.ShipTo?.Country,
+                    SortOrder = order++
+                };
+                var match = assembly.PartMatches.FirstOrDefault(item => ReferenceEquals(item.Part, partDocument));
+                if (match != null)
+                {
+                    foreach (var file in match.Files)
+                    {
+                        if (document.ReferenceFiles.Contains(file.RelativePath, StringComparer.OrdinalIgnoreCase))
+                        {
+                            if (lot.ReferenceFiles.All(existing => !string.Equals(existing.FileName, file.RelativePath, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                lot.ReferenceFiles.Add(await StoreFileAsync(request, file, cancellationToken));
+                            }
+
+                            continue;
+                        }
+
+                        part.Files.Add(await StoreFileAsync(request, file, cancellationToken));
+                    }
+                }
+
+                lot.Parts.Add(part);
+            }
+
+            _db.BidLots.Add(lot);
+            return lot;
+        }
+
+        private async Task<BidLotFile> StoreFileAsync(BidLotSubmitRequest request, BidLotIncomingFile file, CancellationToken cancellationToken)
+        {
+            var source = request.Files.First(item =>
+                string.Equals(item.RelativePath, file.RelativePath, StringComparison.OrdinalIgnoreCase));
+            if (source.Open == null)
+            {
+                throw new InvalidOperationException("A matched file has no content stream.");
+            }
+
+            await using var stream = source.Open();
+            var stored = await _files.SaveAsync(file.FileName, stream, cancellationToken);
+            return new BidLotFile
+            {
+                PublicId = Guid.NewGuid(),
+                FileName = file.RelativePath,
+                StoredFileName = stored.StoredFileName,
+                ContentType = stored.ContentType,
+                ByteSize = stored.ByteSize
+            };
+        }
+
+        private IQueryable<BidLot> Owned(int ownerIdentityId)
+        {
+            return _db.BidLots.Where(lot => lot.OwnerIdentityId == ownerIdentityId && !lot.IsRemoved);
+        }
+
+        private static IQueryable<BidLot> WithChildren(IQueryable<BidLot> query)
+        {
+            return query
+                .Include(lot => lot.Parts).ThenInclude(part => part.Files)
+                .Include(lot => lot.Parts).ThenInclude(part => part.Bids)
+                .Include(lot => lot.ReferenceFiles);
+        }
+
+        private async Task<BidLot?> LoadOwnedAsync(int ownerIdentityId, Guid publicId, CancellationToken cancellationToken)
+        {
+            return await WithChildren(Owned(ownerIdentityId))
+                .FirstOrDefaultAsync(lot => lot.PublicId == publicId, cancellationToken);
+        }
+
+        private async Task<List<BidLot>> LoadOwnedAsync(int ownerIdentityId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+        {
+            return await WithChildren(Owned(ownerIdentityId))
+                .Where(lot => ids.Contains(lot.PublicId))
+                .ToListAsync(cancellationToken);
+        }
+
+        private async Task<string> NextReferenceAsync(CancellationToken cancellationToken)
+        {
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                var chars = new char[5];
+                for (var i = 0; i < chars.Length; i++)
+                {
+                    chars[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];
+                }
+
+                var candidate = "BL-" + DateTime.UtcNow.ToString("yyMMdd") + "-" + new string(chars);
+                if (!await _db.BidLots.AnyAsync(lot => lot.ReferenceNumber == candidate, cancellationToken)
+                    && _db.BidLots.Local.All(lot => lot.ReferenceNumber != candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            throw new InvalidOperationException("Could not generate a bid lot reference number.");
+        }
+
+        private static BidLotCommandResult Replay(List<BidLot> lots, BidLotBulkResult bulk)
+        {
+            bulk.Valid = true;
+            bulk.Replayed = true;
+            bulk.Created = false;
+            bulk.Lots = lots.Select(BidLotMapper.ToBuyer).ToList();
+            bulk.Lot = bulk.Lots.Count == 1 ? bulk.Lots[0] : null;
+            return new BidLotCommandResult { StatusCode = 200, Bulk = bulk };
+        }
+
+        private static BidLotBulkResult Report(BidLotAssembler.Result assembly, bool dryRun)
+        {
+            return new BidLotBulkResult
+            {
+                Valid = !assembly.HasErrors,
+                DryRun = dryRun,
+                RequestHash = assembly.RequestHash,
+                Summary = new BidLotBulkSummary
+                {
+                    PartCount = assembly.Lots.Sum(lot => lot.Parts.Count),
+                    MatchedFileCount = assembly.PartMatches.Sum(part => part.Files.Count),
+                    ErrorCount = assembly.Issues.Count(issue => issue.Severity == BidLotIssueSeverity.Error),
+                    WarningCount = assembly.Issues.Count(issue => issue.Severity == BidLotIssueSeverity.Warning)
+                },
+                Issues = assembly.Issues
+            };
+        }
+
+        private static List<Guid> ParseIds(string text)
+        {
+            return text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(value => Guid.TryParse(value, out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty)
+                .ToList();
+        }
+
+        private static DateTime SpecifyUtc(DateTime value)
+        {
+            return value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+        }
+    }
+
+    public static class BidLotMapper
+    {
+        public static DateTime UpdatedAt(BidLot lot)
+        {
+            var times = new List<DateTime> { lot.LastModified };
+            foreach (var part in lot.Parts.Where(part => !part.IsRemoved))
+            {
+                times.Add(part.LastModified);
+                times.AddRange(part.Files.Where(file => !file.IsRemoved).Select(file => file.LastModified));
+                times.AddRange(part.Bids.Where(bid => !bid.IsRemoved).Select(bid => bid.LastModified));
+            }
+
+            times.AddRange(lot.ReferenceFiles.Where(file => !file.IsRemoved).Select(file => file.LastModified));
+            return times.Max();
+        }
+
+        public static BidLotBuyerModel ToBuyer(BidLot lot)
+        {
+            var parts = lot.Parts.Where(part => !part.IsRemoved).OrderBy(part => part.SortOrder).Select(part => ToPart(lot, part)).ToList();
+            var bidCount = parts.Sum(part => part.Bids.Count);
+            return new BidLotBuyerModel
+            {
+                Id = lot.PublicId,
+                ReferenceNumber = lot.ReferenceNumber,
+                ClientReference = lot.ClientReference,
+                Name = lot.Name,
+                Status = BidLotStatuses.Effective(lot.Status, bidCount),
+                Notes = lot.Notes,
+                Kind = lot.Kind,
+                Process = lot.Process,
+                Folder = lot.Folder,
+                PublishedAt = lot.PublishedAt.HasValue ? DateTime.SpecifyKind(lot.PublishedAt.Value, DateTimeKind.Utc) : null,
+                ShipTo = Ship(lot.City, lot.State, lot.PostalCode, lot.Country),
+                ReferenceFiles = lot.ReferenceFiles.Where(file => !file.IsRemoved).Select(ToFile).ToList(),
+                CreatedAt = DateTime.SpecifyKind(lot.CreatedDate, DateTimeKind.Utc),
+                UpdatedAt = DateTime.SpecifyKind(UpdatedAt(lot), DateTimeKind.Utc),
+                Parts = parts
+            };
+        }
+
+        public static BidLotSummaryModel ToSummary(BidLot lot)
+        {
+            var parts = lot.Parts.Where(part => !part.IsRemoved).ToList();
+            var bids = parts.SelectMany(part => part.Bids.Where(bid => !bid.IsRemoved)).Count();
+            return new BidLotSummaryModel
+            {
+                Id = lot.PublicId,
+                ReferenceNumber = lot.ReferenceNumber,
+                ClientReference = lot.ClientReference,
+                Name = lot.Name,
+                Status = BidLotStatuses.Effective(lot.Status, bids),
+                PartCount = parts.Count,
+                BidCount = bids,
+                CreatedAt = DateTime.SpecifyKind(lot.CreatedDate, DateTimeKind.Utc),
+                UpdatedAt = DateTime.SpecifyKind(UpdatedAt(lot), DateTimeKind.Utc)
+            };
+        }
+
+        public static PublicBidLotCard ToPublic(BidLot lot, BidLotPart part)
+        {
+            var shipCity = part.City ?? lot.City;
+            var shipState = part.State ?? lot.State;
+            var shipCountry = part.Country ?? lot.Country;
+            var process = string.IsNullOrWhiteSpace(part.Process) ? lot.Process ?? "" : part.Process;
+            var name = part.PartName ?? part.Description ?? lot.Name;
+            return new PublicBidLotCard
+            {
+                Id = part.PublicId.ToString("D"),
+                Name = name,
+                PartNumber = part.PartNumber,
+                Process = process,
+                ProcessKind = BidLotProcessKind.From(process, part.ProcessDetail),
+                Material = part.Material ?? "",
+                Quantity = part.Quantity,
+                City = shipCity ?? "",
+                State = shipState ?? "",
+                Country = shipCountry ?? "",
+                Status = PublicStatus(lot, part)
+            };
+        }
+
+        private static BidLotPartBuyerModel ToPart(BidLot lot, BidLotPart part)
+        {
+            var bids = part.Bids.Where(bid => !bid.IsRemoved).OrderBy(bid => bid.ReceivedAt).Select(bid => new BidLotBidBuyerModel
+            {
+                Id = bid.PublicId,
+                Status = bid.Status,
+                Amount = bid.Amount,
+                Currency = bid.Currency,
+                LeadDays = bid.LeadDays,
+                Notes = bid.Notes,
+                ReceivedAt = DateTime.SpecifyKind(bid.ReceivedAt, DateTimeKind.Utc)
+            }).ToList();
+            var partShip = Ship(part.City, part.State, part.PostalCode, part.Country);
+            return new BidLotPartBuyerModel
+            {
+                Id = part.PublicId,
+                ClientReference = part.ClientReference,
+                PartNumber = part.PartNumber,
+                PartName = part.PartName,
+                Description = part.Description,
+                Quantity = part.Quantity,
+                Material = part.Material,
+                Process = part.Process,
+                ProcessDetail = part.ProcessDetail,
+                ThicknessMm = part.ThicknessMm,
+                SizeMm = part.SizeMm,
+                Hands = part.Hands,
+                FinishCode = part.FinishCode,
+                FinishText = part.FinishText,
+                FinishLotId = part.FinishLotId,
+                QtyPerCart = part.QtyPerCart,
+                Requirements = part.Requirements,
+                Notes = part.Notes,
+                Status = BidLotStatuses.Effective(part.Status, bids.Count),
+                ShipToSource = partShip == null ? "lot" : "part",
+                ShipTo = partShip ?? Ship(lot.City, lot.State, lot.PostalCode, lot.Country),
+                SortOrder = part.SortOrder,
+                UpdatedAt = DateTime.SpecifyKind(part.LastModified, DateTimeKind.Utc),
+                Files = part.Files.Where(file => !file.IsRemoved).Select(ToFile).ToList(),
+                Bids = bids
+            };
+        }
+
+        private static BidLotFileBuyerModel ToFile(BidLotFile file)
+        {
+            return new BidLotFileBuyerModel
+            {
+                Id = file.PublicId,
+                FileName = file.FileName,
+                ContentType = file.ContentType,
+                ByteSize = file.ByteSize
+            };
+        }
+
+        private static BidLotShipTo? Ship(string? city, string? state, string? postal, string? country)
+        {
+            var ship = new BidLotShipTo { City = city, State = state, PostalCode = postal, Country = country };
+            return ship.IsEmpty ? null : ship;
+        }
+
+        private static string PublicStatus(BidLot lot, BidLotPart part)
+        {
+            if (lot.Status is BidLotStatuses.Cancelled or BidLotStatuses.Closed)
+            {
+                return lot.Status;
+            }
+
+            if (part.Status is BidLotStatuses.Cancelled or BidLotStatuses.Closed or BidLotStatuses.Awarded)
+            {
+                return part.Status;
+            }
+
+            return BidLotStatuses.Open;
+        }
+    }
+}

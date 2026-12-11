@@ -16,6 +16,10 @@ namespace Vectarr.Palooza.CoreClasses.Enums
         Welding,
         InjectionMolding,
         CastingForging,
-        Other
+        Other,
+        WireForming,
+        TubeCutting,
+        TubeCoping,
+        TubeBending
     }
 }

@@ -31,6 +31,14 @@ namespace Vectarr.Palooza.CoreClasses.Wrappers
                     return "Welding";
                 case ManufacturingTypeEnum.Other:
                     return "Other";
+                case ManufacturingTypeEnum.WireForming:
+                    return "Wire Forming";
+                case ManufacturingTypeEnum.TubeCutting:
+                    return "Tube Cutting";
+                case ManufacturingTypeEnum.TubeCoping:
+                    return "Tube Coping";
+                case ManufacturingTypeEnum.TubeBending:
+                    return "Tube Bending";
                 default:
                     return "";
             }

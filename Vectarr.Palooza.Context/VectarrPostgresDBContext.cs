@@ -9,6 +9,12 @@ namespace Vectarr.Palooza.Context
     public class VectarrPostgresDBContext : IdentityDbContext<UserAccount, IdentityRole<int>, int>
     {
         public DbSet<SiteFunnelDailyCount> SiteFunnelDailyCounts { get; set; } = null!;
+        public DbSet<BidLot> BidLots { get; set; } = null!;
+        public DbSet<BidLotPart> BidLotParts { get; set; } = null!;
+        public DbSet<BidLotFile> BidLotFiles { get; set; } = null!;
+        public DbSet<BidLotReceivedBid> BidLotReceivedBids { get; set; } = null!;
+        public DbSet<BuyerApiKey> BuyerApiKeys { get; set; } = null!;
+        public DbSet<ApiIdempotencyRecord> ApiIdempotencyRecords { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {
@@ -19,6 +25,17 @@ namespace Vectarr.Palooza.Context
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            // Match the existing AspNet identity columns. EF Core's current defaults are unbounded text.
+            builder.Entity<IdentityUserLogin<int>>(entity =>
+            {
+                entity.Property(login => login.LoginProvider).HasMaxLength(128);
+                entity.Property(login => login.ProviderKey).HasMaxLength(128);
+            });
+            builder.Entity<IdentityUserToken<int>>(entity =>
+            {
+                entity.Property(token => token.LoginProvider).HasMaxLength(128);
+                entity.Property(token => token.Name).HasMaxLength(128);
+            });
             builder.ApplyConfigurationsFromAssembly(GetType().Assembly);
         }
     }

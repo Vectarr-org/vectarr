@@ -1,0 +1,276 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vectarr bid lots",
+    "version": "1.0.0",
+    "description": "Buyer RFQs and the anonymous Open for bidding library. Live full spec: https://api.vectarr.com/openapi.json. Do not call https://vectarr.com/openapi.json; that host serves the Angular app."
+  },
+  "servers": [{ "url": "https://api.vectarr.com" }],
+  "tags": [
+    { "name": "Public" },
+    { "name": "Bid lots" },
+    { "name": "API keys" },
+    { "name": "Admin" }
+  ],
+  "paths": {
+    "/api/public/bid-lots": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "listPublicBidLots",
+        "summary": "Published open parts for the instant-quote library.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "One card per published open part. No customer, shop, postal code, cost, markup, or price.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "lots": [
+                    {
+                      "id": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31",
+                      "name": "Hub",
+                      "partNumber": "MC-048",
+                      "process": "CNC",
+                      "processKind": "cnc",
+                      "material": "6061-T6",
+                      "quantity": 10,
+                      "city": "Austin",
+                      "state": "TX",
+                      "country": "US",
+                      "status": "open"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/public/bid-lots/{id}": {
+      "get": {
+        "tags": ["Public"],
+        "operationId": "getPublicBidLot",
+        "summary": "One published part card. id is the part UUID from the list.",
+        "security": [],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The same card as in the list." },
+          "404": { "description": "Unknown, unpublished, or not a part id." }
+        }
+      }
+    },
+    "/api/bid-lots": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "createBidLot",
+        "summary": "Create lots from a JSON manifest. Not public until an admin publishes the lot.",
+        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Pilot bracket set",
+                "clientReference": "agent-run-42",
+                "shipTo": { "city": "Austin", "state": "TX", "postalCode": "78702", "country": "US" },
+                "parts": [
+                  { "partNumber": "BRK-001", "partName": "Bracket", "quantity": 10, "material": "6061-T6", "process": "CNC milling" }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Created. Body is a bid lot report with lots[]." },
+          "200": { "description": "Idempotent replay." },
+          "409": { "description": "clientReference or Idempotency-Key was already used for a different body." },
+          "422": { "description": "Validation failed. Nothing was saved." }
+        }
+      },
+      "get": {
+        "tags": ["Bid lots"],
+        "operationId": "listMyBidLots",
+        "summary": "The signed-in buyer's lots.",
+        "parameters": [
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "default": 25 } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": { "description": "{ lots, page, pageSize } and an ETag." },
+          "304": { "description": "Not modified." }
+        }
+      }
+    },
+    "/api/bid-lots/bulk": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "bulkBidLot",
+        "summary": "Zip, or a manifest file plus loose files. Query dryRun=true validates only.",
+        "parameters": [
+          { "name": "dryRun", "in": "query", "schema": { "type": "boolean", "default": false } },
+          { "$ref": "#/components/parameters/IdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "archive": { "type": "string", "format": "binary", "description": "Zip with manifest.csv or manifest.json, optional lots.csv, and part files." },
+                  "manifest": { "type": "string", "format": "binary" },
+                  "files": { "type": "array", "items": { "type": "string", "format": "binary" } },
+                  "name": { "type": "string" },
+                  "clientReference": { "type": "string" },
+                  "city": { "type": "string" },
+                  "state": { "type": "string" },
+                  "postalCode": { "type": "string" },
+                  "country": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Dry run, or an identical retry. See the report schema." },
+          "201": { "description": "Lots created." },
+          "409": { "description": "Idempotency conflict." },
+          "422": { "description": "Validation failed. Nothing was saved." }
+        }
+      }
+    },
+    "/api/bid-lots/validate": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "validateBidLot",
+        "summary": "Always a dry run of /bulk.",
+        "responses": { "200": { "description": "Report. valid is false when the agent should fix the manifest and retry." } }
+      }
+    },
+    "/api/bid-lots/{id}": {
+      "get": {
+        "tags": ["Bid lots"],
+        "operationId": "getMyBidLot",
+        "summary": "One lot with parts, files, ship-to, and buyer-visible bids.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "$ref": "#/components/parameters/IfNoneMatch" }
+        ],
+        "responses": {
+          "200": { "description": "Buyer lot. Bids omit supplier, workshop, unit cost, and markup." },
+          "304": { "description": "Not modified." },
+          "404": { "description": "Missing, or owned by someone else." }
+        }
+      }
+    },
+    "/api/bid-lots/{id}/cancel": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "cancelBidLot",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Cancelled lot." }, "404": { "description": "Not found." } }
+      }
+    },
+    "/api/buyer/api-keys": {
+      "post": {
+        "tags": ["API keys"],
+        "operationId": "createBuyerApiKey",
+        "summary": "JWT only. Returns the secret once.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "name": "quoting agent" } } }
+        },
+        "responses": { "201": { "description": "Key metadata plus secret." } }
+      },
+      "get": {
+        "tags": ["API keys"],
+        "operationId": "listBuyerApiKeys",
+        "summary": "Prefixes and dates. No secrets.",
+        "responses": { "200": { "description": "{ keys: [...] }" } }
+      }
+    },
+    "/api/buyer/api-keys/{id}/revoke": {
+      "post": {
+        "tags": ["API keys"],
+        "operationId": "revokeBuyerApiKey",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Revoked." }, "404": { "description": "Not your key." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/publish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "publishBidLot",
+        "summary": "Vectarr admin JWT. Makes the lot's open parts appear on the public library.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid", "description": "Lot id, not part id." } }],
+        "responses": { "204": { "description": "Published." }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown lot." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/unpublish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unpublishBidLot",
+        "summary": "Removes the lot from the public library.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Unpublished." }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown lot." } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key" }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": false,
+        "schema": { "type": "string", "maxLength": 200 }
+      },
+      "IfNoneMatch": { "name": "If-None-Match", "in": "header", "required": false, "schema": { "type": "string" } }
+    },
+    "schemas": {
+      "BidLotReport": {
+        "type": "object",
+        "properties": {
+          "valid": { "type": "boolean" },
+          "dryRun": { "type": "boolean" },
+          "created": { "type": "boolean" },
+          "replayed": { "type": "boolean" },
+          "requestHash": { "type": "string" },
+          "lot": { "description": "Present when exactly one lot was written." },
+          "lots": { "type": "array", "items": { "type": "object" } },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "partCount": { "type": "integer" },
+              "matchedFileCount": { "type": "integer" },
+              "errorCount": { "type": "integer" },
+              "warningCount": { "type": "integer" }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "severity": { "type": "string", "enum": ["error", "warning"] },
+                "code": { "type": "string", "description": "badRow, duplicatePart, missingFile, unmatchedFile, noFile, badExtension, emptyFile, manifest, archive, ambiguousFile, catalog, conflict" },
+                "row": { "type": "integer" },
+                "partNumber": { "type": "string" },
+                "file": { "type": "string" },
+                "message": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [{ "bearer": [] }, { "apiKey": [] }]
+}

@@ -1,0 +1,378 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Vectarr.Palooza.ApiBusiness.Services.BidLotServices;
+using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.DataAccess;
+
+namespace Vectarr.Palooza.WebApi.Controllers
+{
+    /// <summary>
+    /// Buyer bid lots. Authorize with a JWT bearer token or an X-Api-Key / Authorization: ApiKey buyer key.
+    /// A saved lot is not public until a Vectarr admin publishes it.
+    /// </summary>
+    [ApiController]
+    [Authorize(Policy = BidLotRoutes.BuyerPolicy)]
+    [EnableRateLimiting(BidLotRoutes.RateLimitPolicy)]
+    [Route(BidLotRoutes.Lots)]
+    public class BidLotsController : ControllerBase
+    {
+        private readonly BidLotService _lots;
+        private readonly IUnitOfWork _unitOfWork;
+
+        public BidLotsController(BidLotService lots, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
+        {
+            _lots = lots;
+            _unitOfWork = unitOfWork;
+            if (httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true
+                && httpContextAccessor.HttpContext.User.FindFirst("auth_method")?.Value != "api_key")
+            {
+                var email = httpContextAccessor.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (!string.IsNullOrEmpty(email))
+                {
+                    unitOfWork.SetEmail(email);
+                }
+            }
+        }
+
+        /// <summary>Create a lot from a JSON manifest. Files can be uploaded afterward.</summary>
+        [HttpPost]
+        [RequestSizeLimit(BidLotLimits.MaxManifestBytes)]
+        public async Task<IActionResult> Create(CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            using var reader = new StreamReader(Request.Body, Encoding.UTF8);
+            var json = await reader.ReadToEndAsync(cancellationToken);
+            return await Submit(owner.IdentityId, json, "json", null, null, FormDefaults(), [], false, "POST /api/bid-lots", cancellationToken);
+        }
+
+        /// <summary>
+        /// Zip of a manifest plus part files, or a manifest file plus loose files.
+        /// dryRun=true validates and matches without saving.
+        /// </summary>
+        [HttpPost("bulk")]
+        [RequestSizeLimit(BidLotLimits.MaxUploadBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = BidLotLimits.MaxUploadBytes)]
+        public Task<IActionResult> Bulk(
+            IFormFile? archive,
+            IFormFile? manifest,
+            [FromForm] List<IFormFile>? files,
+            [FromQuery] bool dryRun,
+            CancellationToken cancellationToken)
+        {
+            return BulkCore(archive, manifest, files, dryRun, cancellationToken);
+        }
+
+        /// <summary>Same body as bulk, always a dry run.</summary>
+        [HttpPost("validate")]
+        [RequestSizeLimit(BidLotLimits.MaxUploadBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = BidLotLimits.MaxUploadBytes)]
+        public Task<IActionResult> Validate(
+            IFormFile? archive,
+            IFormFile? manifest,
+            [FromForm] List<IFormFile>? files,
+            CancellationToken cancellationToken)
+        {
+            return BulkCore(archive, manifest, files, dryRun: true, cancellationToken);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> List([FromQuery] DateTime? updatedSince, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken cancellationToken = default)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var (status, body, etag, notModified) = await _lots.ListPageAsync(
+                owner.IdentityId, updatedSince, Request.Headers.IfNoneMatch.ToString(), page, pageSize, cancellationToken);
+            Response.Headers.ETag = etag;
+            Response.Headers.CacheControl = "private, no-cache";
+            if (notModified)
+            {
+                return StatusCode(status);
+            }
+
+            return Ok(body);
+        }
+
+        [HttpGet("{id:guid}")]
+        public async Task<IActionResult> Get(Guid id, [FromQuery] DateTime? updatedSince, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.GetAsync(owner.IdentityId, id, Request.Headers.IfNoneMatch.ToString(), updatedSince, cancellationToken);
+            if (!string.IsNullOrEmpty(result.ETag))
+            {
+                Response.Headers.ETag = result.ETag;
+                Response.Headers.CacheControl = "private, no-cache";
+            }
+
+            if (result.NotModified)
+            {
+                return StatusCode(304);
+            }
+
+            if (result.Lot == null)
+            {
+                return NotFound();
+            }
+
+            return Ok(result.Lot);
+        }
+
+        [HttpPost("{id:guid}/cancel")]
+        public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.CancelAsync(owner.IdentityId, id, cancellationToken);
+            return result.Lot == null ? NotFound() : Ok(result.Lot);
+        }
+
+        [HttpGet("/" + BidLotRoutes.TemplateCsv)]
+        [AllowAnonymous]
+        public IActionResult TemplateCsv()
+        {
+            return File(Encoding.UTF8.GetBytes(BidLotManifestTemplate.Csv), "text/csv", "manifest.sample.csv");
+        }
+
+        [HttpGet("/" + BidLotRoutes.TemplateJson)]
+        [AllowAnonymous]
+        public IActionResult TemplateJson()
+        {
+            return File(Encoding.UTF8.GetBytes(BidLotManifestTemplate.Json), "application/json", "manifest.sample.json");
+        }
+
+        private async Task<IActionResult> BulkCore(
+            IFormFile? archive,
+            IFormFile? manifest,
+            List<IFormFile>? files,
+            bool dryRun,
+            CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            if (archive != null && (manifest != null || (files != null && files.Count > 0)))
+            {
+                return BadRequest(new ApiMessage { Message = "Send either a zip archive or a manifest plus files." });
+            }
+
+            if (archive == null && manifest == null)
+            {
+                return BadRequest(new ApiMessage { Message = "A zip archive or a manifest file is required." });
+            }
+
+            if (archive != null)
+            {
+                return await SubmitZip(owner.IdentityId, archive, dryRun, cancellationToken);
+            }
+
+            var manifestText = await ReadFormFile(manifest!, cancellationToken);
+            var uploads = new List<BidLotSubmitFile>();
+            foreach (var file in files ?? [])
+            {
+                uploads.Add(await BufferFile(file.FileName, file.OpenReadStream(), cancellationToken));
+            }
+
+            var format = Path.GetExtension(manifest!.FileName).TrimStart('.').ToLowerInvariant();
+            return await Submit(owner.IdentityId, manifestText, format, null, null, FormDefaults(), uploads, dryRun, "POST /api/bid-lots/bulk", cancellationToken);
+        }
+
+        private async Task<IActionResult> SubmitZip(int identityId, IFormFile archive, bool dryRun, CancellationToken cancellationToken)
+        {
+            var temp = Path.Combine(Path.GetTempPath(), "vectarr-bid-lot-" + Guid.NewGuid().ToString("N") + ".zip");
+            try
+            {
+                await using (var input = archive.OpenReadStream())
+                await using (var output = System.IO.File.Create(temp))
+                {
+                    await input.CopyToAsync(output, cancellationToken);
+                }
+
+                BidLotZipInspection inspection;
+                await using (var zip = System.IO.File.OpenRead(temp))
+                {
+                    inspection = BidLotZipInspector.Read(zip);
+                }
+
+                if (inspection.Issues.Exists(issue => issue.Severity == BidLotIssueSeverity.Error) && inspection.ManifestText == null)
+                {
+                    return UnprocessableEntity(new BidLotBulkResult
+                    {
+                        Valid = false,
+                        DryRun = dryRun,
+                        Issues = inspection.Issues,
+                        Summary = new BidLotBulkSummary { ErrorCount = inspection.Issues.Count }
+                    });
+                }
+
+                var uploads = inspection.Files.Select(file => new BidLotSubmitFile
+                {
+                    RelativePath = file.RelativePath,
+                    Length = file.Length,
+                    Sha256 = file.Sha256,
+                    Open = () =>
+                    {
+                        var zip = System.IO.File.OpenRead(temp);
+                        var memory = new MemoryStream();
+                        if (!BidLotZipInspector.TryCopyEntry(zip, file.RelativePath, memory, out _))
+                        {
+                            zip.Dispose();
+                            memory.Dispose();
+                            return Stream.Null;
+                        }
+
+                        zip.Dispose();
+                        memory.Position = 0;
+                        return memory;
+                    }
+                }).ToList();
+
+                return await Submit(
+                    identityId,
+                    inspection.ManifestText,
+                    inspection.ManifestFormat,
+                    inspection.LotsCatalogText,
+                    inspection.LotJsonText,
+                    FormDefaults(),
+                    uploads,
+                    dryRun,
+                    "POST /api/bid-lots/bulk",
+                    cancellationToken);
+            }
+            finally
+            {
+                if (System.IO.File.Exists(temp))
+                {
+                    System.IO.File.Delete(temp);
+                }
+            }
+        }
+
+        private async Task<IActionResult> Submit(
+            int identityId,
+            string? manifestText,
+            string? format,
+            string? catalog,
+            string? lotJson,
+            BidLotManifestDocument defaults,
+            IReadOnlyList<BidLotSubmitFile> files,
+            bool dryRun,
+            string route,
+            CancellationToken cancellationToken)
+        {
+            if (!IdempotencyRules.TryNormalizeKey(Request.Headers[IdempotencyRules.HeaderName].ToString(), out var key, out var keyError))
+            {
+                return BadRequest(new ApiMessage { Message = keyError! });
+            }
+
+            var result = await _lots.SubmitAsync(new BidLotSubmitRequest
+            {
+                OwnerIdentityId = identityId,
+                DryRun = dryRun,
+                IdempotencyKey = key,
+                Route = route,
+                ManifestText = manifestText,
+                ManifestFormat = format,
+                CatalogText = catalog,
+                LotJsonText = lotJson,
+                FormDefaults = defaults,
+                Files = files
+            }, cancellationToken);
+
+            if (result.Message != null && result.Bulk == null)
+            {
+                return StatusCode(result.StatusCode, new ApiMessage { Message = result.Message });
+            }
+
+            return StatusCode(result.StatusCode, result.Bulk);
+        }
+
+        private BidLotManifestDocument FormDefaults()
+        {
+            if (!Request.HasFormContentType)
+            {
+                return new BidLotManifestDocument();
+            }
+
+            string? Value(string name)
+            {
+                return Request.Form.TryGetValue(name, out var value) ? BidLotManifestParser.Clean(value.ToString()) : null;
+            }
+
+            return new BidLotManifestDocument
+            {
+                Name = Value("name"),
+                Notes = Value("notes"),
+                ClientReference = Value("clientReference") ?? Value("lot_id"),
+                ShipTo = new BidLotShipTo
+                {
+                    City = Value("city") ?? Value("ship_to_city"),
+                    State = Value("state") ?? Value("ship_to_state"),
+                    PostalCode = Value("postalCode") ?? Value("ship_to_postal"),
+                    Country = Value("country") ?? Value("ship_to_country")
+                }
+            };
+        }
+
+        private (int IdentityId, IActionResult? Error) Owner()
+        {
+            if (User.FindFirst("auth_method")?.Value == "api_key"
+                && int.TryParse(User.FindFirst("identity_id")?.Value, out var fromKey))
+            {
+                return (fromKey, null);
+            }
+
+            if (_unitOfWork.Identity != null)
+            {
+                return (_unitOfWork.Identity.Id, null);
+            }
+
+            return (0, Unauthorized(new ApiMessage { Message = "Sign in or send a buyer API key." }));
+        }
+
+        private static async Task<string> ReadFormFile(IFormFile file, CancellationToken cancellationToken)
+        {
+            using var reader = new StreamReader(file.OpenReadStream(), Encoding.UTF8);
+            return await reader.ReadToEndAsync(cancellationToken);
+        }
+
+        private static async Task<BidLotSubmitFile> BufferFile(string fileName, Stream content, CancellationToken cancellationToken)
+        {
+            var memory = new MemoryStream();
+            await content.CopyToAsync(memory, cancellationToken);
+            var bytes = memory.ToArray();
+            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            var path = BidLotManifestParser.SafeRelativePath(fileName) ?? fileName;
+            return new BidLotSubmitFile
+            {
+                RelativePath = path,
+                Length = bytes.Length,
+                Sha256 = hash,
+                Open = () => new MemoryStream(bytes, writable: false)
+            };
+        }
+    }
+}

@@ -5,6 +5,7 @@ using Vectarr.Palooza.DataAccess;
 using Vectarr.Palooza.Classes.Api;
 using Vectarr.Palooza.Classes.Fees;
 using Vectarr.Palooza.Exceptions;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
@@ -25,6 +26,12 @@ using Vectarr.Palooza.ApiBusiness.Services.BlogServices;
 using Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices;
 using Vectarr.Palooza.ApiBusiness.Services.BillingServices;
 using Vectarr.Palooza.ApiBusiness.Services.Metrics;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Security.Claims;
+using Vectarr.Palooza.ApiBusiness.Services.BidLotServices;
+using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.WebApi.Auth;
 
 namespace Vectarr.Palooza.WebApi
 {
@@ -84,6 +91,49 @@ namespace Vectarr.Palooza.WebApi
                     // set clockskew to zero so tokens expire exactly at token expiration time (instead of 5 minutes later)
                     ClockSkew = TimeSpan.Zero
                 };
+            })
+            .AddScheme<AuthenticationSchemeOptions, BuyerApiKeyAuthenticationHandler>(BuyerApiKeyAuthenticationHandler.SchemeName, null);
+
+            services.AddAuthorization(options =>
+            {
+                options.AddPolicy(BidLotRoutes.BuyerPolicy, policy =>
+                {
+                    policy.AddAuthenticationSchemes(BuyerApiKeyAuthenticationHandler.SchemeName, JwtBearerDefaults.AuthenticationScheme);
+                    policy.RequireAuthenticatedUser();
+                });
+            });
+
+            services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.OnRejected = async (context, token) =>
+                {
+                    if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    {
+                        context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+                    }
+
+                    context.HttpContext.Response.ContentType = "application/json";
+                    await context.HttpContext.Response.WriteAsync(
+                        "{\"message\":\"Too many requests. Retry after the Retry-After header.\"}",
+                        token);
+                };
+                options.AddPolicy(BidLotRoutes.RateLimitPolicy, httpContext =>
+                {
+                    var apiKey = httpContext.Request.Headers[BuyerApiKeyCodec.HeaderName].ToString();
+                    var partition = !string.IsNullOrWhiteSpace(apiKey)
+                        ? "key:" + BuyerApiKeyCodec.Hash(apiKey)
+                        : "user:" + (httpContext.User.FindFirst("identity_id")?.Value
+                            ?? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                            ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                            ?? "anonymous");
+                    return RateLimitPartition.GetFixedWindowLimiter(partition, _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = BidLotLimits.RateLimitPermit,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    });
+                });
             });
 
 
@@ -114,6 +164,10 @@ namespace Vectarr.Palooza.WebApi
             // Cookie-free first-party funnel counters (daily aggregates only)
             services.AddScoped<SiteFunnelService>();
 
+            services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
+            services.AddScoped<BidLotService>();
+            services.AddScoped<BuyerApiKeyService>();
+
             services.AddDefaultIdentity<UserAccount>(options => options.SignIn.RequireConfirmedAccount = false)
              .AddRoles<Model.IdentityRole>()  // <-- Add this line to enable role support
              .AddEntityFrameworkStores<VectarrPostgresDBContext>();
@@ -128,7 +182,7 @@ namespace Vectarr.Palooza.WebApi
                         builder.AllowAnyOrigin()
                                .AllowAnyHeader()
                                .AllowAnyMethod()
-                               .WithExposedHeaders("Content-Disposition");
+                               .WithExposedHeaders("Content-Disposition", "ETag", "Retry-After");
                     });
             });
 
@@ -181,6 +235,7 @@ namespace Vectarr.Palooza.WebApi
 
             app.UseAuthentication();
             app.UseAuthorization();
+            app.UseRateLimiter();
             app.UseDeveloperExceptionPage();
 
             app.UseStaticFiles();

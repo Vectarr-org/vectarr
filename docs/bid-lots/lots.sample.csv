@@ -1,0 +1,3 @@
+lot_id,lot_name,kind,process,part_count,piece_count,parts,folder,reference_files
+LOT-04,Example turned lot,manufactured,CNC,2,14,MC-048;MC-049,lots/LOT-04_example,_reference/LOT-04-notes.pdf
+LOT-09,Example finish lot,finishing,tube,1,6,FN-001,lots/LOT-09_example,

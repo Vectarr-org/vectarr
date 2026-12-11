@@ -1,0 +1,32 @@
+{
+  "name": "Pilot bracket set",
+  "clientReference": "agent-run-example",
+  "notes": "Quote each part. No finish specified.",
+  "shipTo": {
+    "city": "Austin",
+    "state": "TX",
+    "postalCode": "78702",
+    "country": "US"
+  },
+  "parts": [
+    {
+      "partNumber": "BRK-001",
+      "partName": "Bracket",
+      "quantity": 10,
+      "material": "6061-T6",
+      "process": "CNC milling",
+      "notes": "Deburr edges",
+      "files": ["BRK-001.step", "BRK-001.pdf"],
+      "clientReference": "line-1"
+    },
+    {
+      "partNumber": "PLT-002",
+      "partName": "Plate",
+      "quantity": 4,
+      "material": "5052-H32",
+      "process": "sheet",
+      "files": ["PLT-002.dxf"],
+      "clientReference": "line-2"
+    }
+  ]
+}
