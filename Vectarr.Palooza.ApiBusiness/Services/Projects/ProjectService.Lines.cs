@@ -298,13 +298,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             }
 
             string? leadTime = null;
-            if (update.SetLeadTime && !TryText(update.LeadTime, 500, "Lead time", required: false, out leadTime, out var leadError))
+            if (update.SetLeadTime && !TryCustomerField(update.LeadTime, 500, "Lead time", required: false, out leadTime, out var leadError))
             {
                 return ProjectCommandResult<ProjectBulkUpdateResult>.Bad(leadError);
             }
 
             string? shipping = null;
-            if (update.SetShipping && !TryText(update.Shipping, 500, "Shipping", required: false, out shipping, out var shippingError))
+            if (update.SetShipping && !TryCustomerField(update.Shipping, 500, "Shipping", required: false, out shipping, out var shippingError))
             {
                 return ProjectCommandResult<ProjectBulkUpdateResult>.Bad(shippingError);
             }
@@ -567,8 +567,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             }
 
             if (!TryText(request.CustomerNeed, 4000, "What we need", required: false, out var customerNeed, out error)
-                || !TryText(request.LeadTime, 500, "Lead time", required: false, out var leadTime, out error)
-                || !TryText(request.Shipping, 500, "Shipping", required: false, out var shipping, out error))
+                || !TryCustomerField(request.LeadTime, 500, "Lead time", required: false, out var leadTime, out error)
+                || !TryCustomerField(request.Shipping, 500, "Shipping", required: false, out var shipping, out error))
             {
                 return false;
             }
@@ -659,9 +659,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
                 return false;
             }
 
-            if (!TryText(request.Label, 200, "Option label", required: true, out var label, out error)
+            if (!TryCustomerField(request.Label, 200, "Option label", required: true, out var label, out error)
                 || !TryText(request.SupplierName, 200, "Supplier", required: false, out var supplier, out error)
-                || !TryText(request.CustomerNote, 2000, "Customer note", required: false, out var note, out error))
+                || !TryCustomerField(request.CustomerNote, 2000, "Customer note", required: false, out var note, out error))
             {
                 return false;
             }

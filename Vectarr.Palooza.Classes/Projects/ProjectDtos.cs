@@ -148,6 +148,22 @@ namespace Vectarr.Palooza.Classes.Projects
         public string ChangedBy { get; set; } = "";
     }
 
+    /// <summary>
+    /// Change row on the share-token page. The editor's name and email stay on the admin payload.
+    /// </summary>
+    public sealed class PublicProjectChangeModel
+    {
+        public int Id { get; set; }
+        public int? LineId { get; set; }
+        public string? PartNumber { get; set; }
+        public int? OptionId { get; set; }
+        public string? OptionLabel { get; set; }
+        public string Field { get; set; } = "";
+        public string? OldValue { get; set; }
+        public string? NewValue { get; set; }
+        public DateTime ChangedAt { get; set; }
+    }
+
     public sealed class ProjectDetail
     {
         public int Id { get; set; }
@@ -217,6 +233,6 @@ namespace Vectarr.Palooza.Classes.Projects
         public string? TaxLabel { get; set; }
         public DateTime UpdatedAt { get; set; }
         public List<PublicProjectLineModel> Lines { get; set; } = new();
-        public List<ProjectChangeModel> RecentChanges { get; set; } = new();
+        public List<PublicProjectChangeModel> RecentChanges { get; set; } = new();
     }
 }

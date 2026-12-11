@@ -110,6 +110,13 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             out bool changed)
         {
             changed = false;
+            if (RejectsContact(row.LeadTime, "Lead time", row, result)
+                || RejectsContact(row.Shipping, "Shipping", row, result)
+                || RejectsContact(row.OptionLabel, "Option label", row, result))
+            {
+                return false;
+            }
+
             if (!TryResolveCsvOption(line, row, out var option, out var createOption, out var optionError))
             {
                 result.Issues.Add(new ProjectCsvIssue { Row = row.RowNumber, Message = optionError });
@@ -317,6 +324,17 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             }
 
             createOption = true;
+            return true;
+        }
+
+        private static bool RejectsContact(string? value, string label, ProjectCsvRow row, ProjectImportResult result)
+        {
+            if (!ProjectCustomerText.ContainsContact(value))
+            {
+                return false;
+            }
+
+            result.Issues.Add(new ProjectCsvIssue { Row = row.RowNumber, Message = ProjectCustomerText.RejectionMessage(label) });
             return true;
         }
 

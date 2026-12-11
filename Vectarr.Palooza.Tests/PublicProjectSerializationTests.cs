@@ -113,6 +113,8 @@ namespace Vectarr.Palooza.Tests
             AssertAbsent(json, CustomerSentinel);
             AssertAbsent(json, token);
             AssertAbsent(json, "10.01");
+            AssertAbsent(json, "Alex Admin");
+            Assert.DoesNotContain("\"changedBy\"", json, StringComparison.OrdinalIgnoreCase);
             AssertAbsent(json, stored.ShareTokenHash);
             AssertNoForbiddenProperties(document.RootElement);
 
@@ -249,6 +251,8 @@ namespace Vectarr.Palooza.Tests
 
         private static JsonSerializerOptions JsonOptions() => new(JsonSerializerDefaults.Web);
 
+        internal static Task<ProjectHarness> OpenHarness() => ProjectHarness.Create();
+
         private static IEnumerable<string> PropertyNames(Type type)
         {
             var seen = new HashSet<Type>();
@@ -280,7 +284,7 @@ namespace Vectarr.Palooza.Tests
             }
         }
 
-        private sealed class ProjectHarness : IAsyncDisposable
+        internal sealed class ProjectHarness : IAsyncDisposable
         {
             public required SqliteConnection Connection { get; init; }
             public required VectarrPostgresDBContext Db { get; init; }

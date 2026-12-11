@@ -467,6 +467,23 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             return true;
         }
 
+        internal static bool TryCustomerField(string? value, int max, string label, bool required, out string? normalized, out string error)
+        {
+            if (!TryText(value, max, label, required, out normalized, out error))
+            {
+                return false;
+            }
+
+            if (ProjectCustomerText.ContainsContact(normalized))
+            {
+                error = ProjectCustomerText.RejectionMessage(label);
+                normalized = null;
+                return false;
+            }
+
+            return true;
+        }
+
         internal static string? Clean(string? value)
         {
             var text = value?.Trim();

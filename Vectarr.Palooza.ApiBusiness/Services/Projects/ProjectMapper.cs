@@ -97,7 +97,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             RecentChanges = changes
                 .Where(change => change.CustomerVisible && ProjectChangeFields.CustomerVisible.Contains(change.Field))
                 .Take(PublicHistoryLimit)
-                .Select(ToChange)
+                .Select(ToPublicChange)
                 .ToList()
         };
 
@@ -117,8 +117,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             PilotQuantity = line.PilotQuantity,
             Status = ProjectVocabulary.ToApi(line.Status),
             CustomerNeed = line.CustomerNeed,
-            LeadTime = line.LeadTime,
-            Shipping = line.Shipping,
+            LeadTime = ProjectCustomerText.ForCustomer(line.LeadTime),
+            Shipping = ProjectCustomerText.ForCustomer(line.Shipping),
             SortOrder = line.SortOrder,
             UpdatedAt = Utc(line.LastModified),
             FileLinks = OrderedFiles(line).Select(ToFile).ToList(),
@@ -131,8 +131,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             return new PublicProjectOptionModel
             {
                 Id = option.Id,
-                Label = option.Label,
-                CustomerNote = option.CustomerNote,
+                Label = ProjectCustomerText.ForCustomer(option.Label) ?? "Option",
+                CustomerNote = ProjectCustomerText.ForCustomer(option.CustomerNote),
                 UnitPriceUsd = money.UnitPriceUsd,
                 UnitPriceInr = money.UnitPriceInr,
                 LinePriceUsd = money.LinePriceUsd,
@@ -160,6 +160,34 @@ namespace Vectarr.Palooza.ApiBusiness.Services.Projects
             ChangedAt = Utc(change.CreatedDate),
             ChangedBy = change.ChangedBy
         };
+
+        private static PublicProjectChangeModel ToPublicChange(ProjectChange change) => new()
+        {
+            Id = change.Id,
+            LineId = change.ProjectLineId,
+            PartNumber = change.PartNumber,
+            OptionId = change.ProjectLineOptionId,
+            OptionLabel = PublicHistoryValue(ProjectChangeFields.OptionLabel, change.OptionLabel),
+            Field = change.Field,
+            OldValue = PublicHistoryValue(change.Field, change.OldValue),
+            NewValue = PublicHistoryValue(change.Field, change.NewValue),
+            ChangedAt = Utc(change.CreatedDate)
+        };
+
+        private static string? PublicHistoryValue(string field, string? value)
+        {
+            if (field is ProjectChangeFields.LeadTime
+                or ProjectChangeFields.Shipping
+                or ProjectChangeFields.CustomerNote
+                or ProjectChangeFields.OptionLabel
+                or ProjectChangeFields.OptionAdded
+                or ProjectChangeFields.OptionRemoved)
+            {
+                return ProjectCustomerText.ForCustomer(value);
+            }
+
+            return value;
+        }
 
         private static IEnumerable<ProjectLine> OrderedLines(Project project) =>
             project.Lines.OrderBy(line => line.SortOrder).ThenBy(line => line.Id);
