@@ -206,5 +206,4 @@ namespace Vectarr.Palooza.Classes.Projects
             return new string(chars);
         }
     }
-
 }

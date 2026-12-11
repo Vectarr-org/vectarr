@@ -3232,20 +3232,6 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.ToTable("Quote.ProcessedStripeEvents");
                 });
 
-            modelBuilder.Entity("Vectarr.Palooza.Model.Project", b =>
-                {
-                    b.Navigation("Changes");
-
-                    b.Navigation("Lines");
-                });
-
-            modelBuilder.Entity("Vectarr.Palooza.Model.ProjectLine", b =>
-                {
-                    b.Navigation("FileLinks");
-
-                    b.Navigation("Options");
-                });
-
             modelBuilder.Entity("Vectarr.Palooza.Model.UserAccount", b =>
                 {
                     b.Property<int>("Id")
@@ -4842,6 +4828,20 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("QualityChecks");
 
                     b.Navigation("WorkOrder");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.Project", b =>
+                {
+                    b.Navigation("Changes");
+
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.ProjectLine", b =>
+                {
+                    b.Navigation("FileLinks");
+
+                    b.Navigation("Options");
                 });
 
             modelBuilder.Entity("Vectarr.Palooza.Model.UserAccount", b =>
