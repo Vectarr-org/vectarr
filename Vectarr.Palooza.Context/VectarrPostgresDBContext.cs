@@ -9,7 +9,7 @@ namespace Vectarr.Palooza.Context
     public class VectarrPostgresDBContext : IdentityDbContext<UserAccount, IdentityRole<int>, int>
     {
         public DbSet<SiteFunnelDailyCount> SiteFunnelDailyCounts { get; set; } = null!;
-public DbSet<BidLot> BidLots { get; set; } = null!;
+        public DbSet<BidLot> BidLots { get; set; } = null!;
         public DbSet<BidLotPart> BidLotParts { get; set; } = null!;
         public DbSet<BidLotFile> BidLotFiles { get; set; } = null!;
         public DbSet<BidLotReceivedBid> BidLotReceivedBids { get; set; } = null!;
@@ -23,6 +23,8 @@ public DbSet<BidLot> BidLots { get; set; } = null!;
         public DbSet<ContactFlag> ContactFlags { get; set; } = null!;
         public DbSet<ModerationAudit> ModerationAudits { get; set; } = null!;
         public DbSet<AccountBan> AccountBans { get; set; } = null!;
+        public DbSet<PackageUpload> PackageUploads { get; set; } = null!;
+        public DbSet<PackageUploadAlert> PackageUploadAlerts { get; set; } = null!;
         public DbSet<Project> Projects { get; set; } = null!;
         public DbSet<ProjectLine> ProjectLines { get; set; } = null!;
         public DbSet<ProjectLineOption> ProjectLineOptions { get; set; } = null!;
@@ -38,7 +40,7 @@ public DbSet<BidLot> BidLots { get; set; } = null!;
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
-// Identity key columns are varchar(128) in the existing database. Current
+            // Identity key columns are varchar(128) in the existing database. Current
             // package conventions would otherwise map them as unlimited text and a new
             // migration would alter AspNetUserLogins and AspNetUserTokens.
             builder.Entity<IdentityUserLogin<int>>(login =>

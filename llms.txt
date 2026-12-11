@@ -1,0 +1,23 @@
+# Vectarr package uploads
+
+Base URL: https://api.vectarr.com
+
+Agents upload a zip of CAD and drawing files plus a parts list (`manifest.csv`) and `lots.csv`. The upload stays a draft until a person publishes it. This is a package upload, not a separate parts-list page.
+
+Full guide: docs/agents/package-uploads.md
+OpenAPI: docs/openapi/package-uploads.openapi.json
+Live spec: https://api.vectarr.com/openapi.json
+
+## Flow
+
+1. `POST /api/package-uploads` with `{ "clientReference": "agent-run-1" }`. Optional `Idempotency-Key`. Returns `uploadId`. Status is `draft`, outcome is `pending`.
+2. `POST /api/package-uploads/{uploadId}/archive` with multipart field `archive` (the zip).
+3. Poll `GET /api/package-uploads/{uploadId}` or read `GET /api/package-uploads/{uploadId}/validation`.
+4. Receive webhook `upload.validated` (`counts`, `errors`, `warnings`).
+5. Publish only after outcome is `valid` or `validWithWarnings`: `POST /api/package-uploads/{uploadId}/publish`. An admin may publish with `POST /api/admin/package-uploads/{uploadId}/publish`.
+
+Auth: `Authorization: Bearer <jwt>` or `X-Api-Key: vbk_...`. Do not send the API key as a Bearer token.
+
+Allowed part files: `.step`, `.stp`, `.iges`, `.igs`, `.stl`, `.dxf`, `.pdf`.
+
+Outcome `invalid` is not publishable. Errors and warnings also create an admin alert.

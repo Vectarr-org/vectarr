@@ -44,7 +44,7 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.PartNumber).IsRequired().HasMaxLength(80);
             builder.Property(x => x.PartName).HasMaxLength(200);
             builder.Property(x => x.Description).HasMaxLength(2000);
-            builder.Property(x => x.Material).HasMaxLength(120);
+            builder.Property(x => x.Material).HasMaxLength(500);
             builder.Property(x => x.Process).HasMaxLength(120);
             builder.Property(x => x.ProcessDetail).HasMaxLength(500);
             builder.Property(x => x.ThicknessMm).HasMaxLength(80);
