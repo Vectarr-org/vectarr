@@ -1,0 +1,408 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vectarr buyer projects",
+    "version": "1.0.0",
+    "description": "A buyer posts a whole product as bid lots, then splits bidding by lot or offers a package. Live full spec: https://api.vectarr.com/openapi.json. Prices are shop bids. No markup is applied. Project orders are off unless ProjectOrders:Enabled is true, and the charge step does not call a payment provider."
+  },
+  "servers": [{ "url": "https://api.vectarr.com" }],
+  "tags": [
+    { "name": "Projects" },
+    { "name": "Shop" },
+    { "name": "Admin" },
+    { "name": "Orders" }
+  ],
+  "paths": {
+    "/api/projects": {
+      "post": {
+        "tags": ["Projects"],
+        "operationId": "createBuyerProject",
+        "summary": "Group owned bid lots into one product.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Example assembly",
+                "clientReference": "PRJ-1",
+                "notes": "Ship the machined parts together",
+                "currency": "usd",
+                "allowSplitBidding": true,
+                "offerWholePackage": true,
+                "lotIds": ["0c5d1a2e-1111-4222-8333-444455556666"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "The project, including lots, parts, and the whole package when offered." },
+          "400": { "description": "Validation failed, or a lot is already on a project." },
+          "404": { "description": "A lot id is not owned by this buyer." },
+          "409": { "description": "clientReference is already used." }
+        }
+      },
+      "get": {
+        "tags": ["Projects"],
+        "operationId": "listBuyerProjects",
+        "summary": "The signed-in buyer's projects.",
+        "parameters": [
+          { "$ref": "#/components/parameters/IfNoneMatch" },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "pageSize", "in": "query", "schema": { "type": "integer", "default": 25, "maximum": 50 } }
+        ],
+        "responses": {
+          "200": { "description": "{ projects, page, pageSize }. Each project has status, lotCount, partCount, and bidCount." },
+          "304": { "description": "Nothing changed." }
+        }
+      }
+    },
+    "/api/projects/{id}": {
+      "get": {
+        "tags": ["Projects"],
+        "operationId": "getBuyerProject",
+        "summary": "Project page for the owning buyer.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "$ref": "#/components/parameters/IfNoneMatch" },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lots, parts, packages, and anonymised bids. No markup, unit cost, phone, email, or shop postal code.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "11111111-2222-4333-8444-555555555555",
+                  "referenceNumber": "BP-261211-AB3CD",
+                  "clientReference": "PRJ-1",
+                  "name": "Example assembly",
+                  "currency": "usd",
+                  "status": "bidsIn",
+                  "statusCounts": [{ "status": "bidsIn", "count": 2 }],
+                  "allowSplitBidding": true,
+                  "offerWholePackage": true,
+                  "publishedAt": "2026-12-11T00:00:00Z",
+                  "lots": [],
+                  "packages": [{ "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "name": "Whole package", "kind": "whole", "lotIds": [] }],
+                  "bids": [
+                    {
+                      "id": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31",
+                      "scope": "lot",
+                      "status": "submitted",
+                      "supplierLabel": "Supplier A",
+                      "awardedSupplier": null,
+                      "amount": 80.0,
+                      "currency": "usd",
+                      "leadDays": 9,
+                      "notes": "CNC only",
+                      "coveredPartIds": []
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": { "description": "Nothing changed. ETag is set." },
+          "404": { "description": "Missing, or owned by another buyer." }
+        }
+      },
+      "put": {
+        "tags": ["Projects"],
+        "operationId": "updateBuyerProject",
+        "summary": "Update name, notes, split bidding, or the whole-package option.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "The project." },
+          "409": { "description": "The whole package still has a bid." }
+        }
+      }
+    },
+    "/api/projects/{id}/parts/move": {
+      "post": {
+        "tags": ["Projects"],
+        "operationId": "moveBuyerProjectParts",
+        "summary": "Move parts onto another lot, or into a new lot.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "examples": {
+                "newLot": { "value": { "partIds": ["8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31"], "newLot": { "name": "Sheet metal", "process": "sheet", "splitBidding": true } } },
+                "existingLot": { "value": { "partIds": ["8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31"], "targetLotId": "0c5d1a2e-1111-4222-8333-444455556666" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "The project after the move." },
+          "400": { "description": "Duplicate part number, awarded part, or both targets were sent." }
+        }
+      }
+    },
+    "/api/projects/{id}/lots/{lotId}": {
+      "put": {
+        "tags": ["Projects"],
+        "operationId": "setBuyerProjectLotSplit",
+        "summary": "Mark a lot as open or closed to split bidding.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "lotId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "splitBidding": false } } } },
+        "responses": { "200": { "description": "The project." }, "400": { "description": "The project does not allow split bidding." } }
+      }
+    },
+    "/api/projects/{id}/packages": {
+      "post": {
+        "tags": ["Projects"],
+        "operationId": "addBuyerProjectPackage",
+        "summary": "Offer a named set of lots as one package bid.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "name": "Machined set", "lotIds": ["0c5d1a2e-1111-4222-8333-444455556666"] } } } },
+        "responses": { "200": { "description": "The project, including the new set." } }
+      }
+    },
+    "/api/projects/{id}/comparison": {
+      "get": {
+        "tags": ["Projects"],
+        "operationId": "compareBuyerProject",
+        "summary": "Best split versus best complete package. Deterministic. Suppliers are labels.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "$ref": "#/components/parameters/IfNoneMatch" },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "split.leadDays is the max chosen lead time. lowerOption is split, package, tie, or neither.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "currency": "usd",
+                  "lowerOption": "package",
+                  "split": { "amount": 140.0, "leadDays": 21, "coversAllParts": true, "supplierLabels": ["Supplier A", "Supplier B"], "uncoveredParts": [] },
+                  "bestPackage": { "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "supplierLabel": "Supplier B", "amount": 120.0, "leadDays": 14 },
+                  "lots": [],
+                  "packages": [],
+                  "excludedBids": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/status": {
+      "get": {
+        "tags": ["Projects"],
+        "operationId": "getBuyerProjectStatus",
+        "summary": "Rolled-up status and the per-part timeline. Send If-None-Match to poll.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "$ref": "#/components/parameters/IfNoneMatch" },
+          { "name": "updatedSince", "in": "query", "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "status is the least-advanced part. Timeline values: draft, posted, questionsOpen, bidsIn, awarded, inProduction, shipped, delivered.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "11111111-2222-4333-8444-555555555555",
+                  "status": "bidsIn",
+                  "statusCounts": [{ "status": "bidsIn", "count": 1 }],
+                  "updatedAt": "2026-12-11T00:00:00Z",
+                  "lots": [
+                    {
+                      "id": "0c5d1a2e-1111-4222-8333-444455556666",
+                      "name": "LOT-A",
+                      "status": "bidsIn",
+                      "parts": [
+                        {
+                          "id": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31",
+                          "partNumber": "BRK-001",
+                          "status": "bidsIn",
+                          "questionsOpen": false,
+                          "timeline": [
+                            { "status": "draft", "at": "2026-12-11T00:00:00Z" },
+                            { "status": "posted", "at": "2026-12-11T00:00:01Z" },
+                            { "status": "bidsIn", "at": "2026-12-11T00:00:02Z" }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "304": { "description": "Nothing changed." }
+        }
+      }
+    },
+    "/api/projects/{id}/awards": {
+      "post": {
+        "tags": ["Projects"],
+        "operationId": "awardBuyerProjectBid",
+        "summary": "Award one submitted bid. Overlapping package and lot bids are closed.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31" } } } },
+        "responses": {
+          "200": { "description": "The project. Awarded bids include awardedSupplier name, city, and state." },
+          "400": { "description": "The bid is not submitted, or a part is already awarded." }
+        }
+      }
+    },
+    "/api/projects/{id}/parts/{partId}/questions": {
+      "put": {
+        "tags": ["Projects"],
+        "operationId": "setBuyerProjectQuestions",
+        "summary": "Flag that questions are open on a part.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "open": true } } } },
+        "responses": { "200": { "description": "The project." } }
+      }
+    },
+    "/api/projects/{id}/parts/{partId}/progress": {
+      "put": {
+        "tags": ["Projects"],
+        "operationId": "setBuyerProjectProgress",
+        "summary": "Move an awarded part forward: inProduction, shipped, delivered.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "status": "shipped" } } } },
+        "responses": { "200": { "description": "The project." }, "400": { "description": "The part is not awarded, or the status would move backward." } }
+      }
+    },
+    "/api/projects/{id}/orders": {
+      "post": {
+        "tags": ["Orders"],
+        "operationId": "createBuyerProjectOrder",
+        "summary": "Create an order from awarded bids. 404 while ProjectOrders:Enabled is false. Does not charge a card.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "201": { "description": "paymentPending, chargeStatus notCharged, total equal to the sum of awarded bid amounts." },
+          "200": { "description": "The same order already exists (replayed: true)." },
+          "404": { "description": "Flag off, or the project is not this buyer's." },
+          "409": { "description": "An order exists and the awarded set has changed." }
+        }
+      }
+    },
+    "/api/projects/{id}/orders/{orderId}/charge": {
+      "post": {
+        "tags": ["Orders"],
+        "operationId": "chargeBuyerProjectOrder",
+        "summary": "Stub. Records that no payment provider is connected. Nothing is charged.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "orderId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "chargeStatus remains notCharged." },
+          "404": { "description": "Flag off, or the order is not on this project." }
+        }
+      }
+    },
+    "/api/shop/projects": {
+      "get": {
+        "tags": ["Shop"],
+        "operationId": "listShopProjects",
+        "summary": "Published projects. No buyer email, client reference, or postal code.",
+        "responses": { "200": { "description": "Published projects only." } }
+      }
+    },
+    "/api/shop/projects/{id}": {
+      "get": {
+        "tags": ["Shop"],
+        "operationId": "getShopProject",
+        "summary": "One published project. Bids are only this shop's, labeled You.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": { "200": { "description": "The project." }, "404": { "description": "Missing or not published." } }
+      }
+    },
+    "/api/shop/projects/{id}/bids": {
+      "post": {
+        "tags": ["Shop"],
+        "operationId": "submitShopProjectBid",
+        "summary": "Bid a part, a lot (partial coverage allowed), or a package (every current part).",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "examples": {
+                "part": { "value": { "scope": "part", "partId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "amount": 18.0, "currency": "usd", "leadDays": 4, "notes": "As drawn" } },
+                "lot": { "value": { "scope": "lot", "lotId": "0c5d1a2e-1111-4222-8333-444455556666", "partIds": ["8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31"], "amount": 80.0, "leadDays": 9 } },
+                "package": { "value": { "scope": "package", "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "amount": 90.0, "leadDays": 12, "lotBreakdown": [{ "lotId": "0c5d1a2e-1111-4222-8333-444455556666", "amount": 90.0 }] } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "The bid." },
+          "400": { "description": "Package bids must omit partIds. Lot bids must list the parts they cover. Currency must match the project." },
+          "404": { "description": "The project is not published." },
+          "409": { "description": "This shop already has a submitted bid on that target." }
+        }
+      }
+    },
+    "/api/shop/projects/{id}/bids/{bidId}/withdraw": {
+      "post": {
+        "tags": ["Shop"],
+        "operationId": "withdrawShopProjectBid",
+        "summary": "Withdraw this shop's submitted bid.",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "The withdrawn bid." }, "404": { "description": "Not this shop's bid." } }
+      }
+    },
+    "/api/admin/projects/{id}/publish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "publishBuyerProject",
+        "summary": "Publish the project and its lots. Shops cannot bid before this.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": { "204": { "description": "Published." }, "403": { "description": "Not a Vectarr admin." } }
+      }
+    },
+    "/api/admin/projects/{id}/unpublish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "unpublishBuyerProject",
+        "summary": "Remove the project and its lots from shop and public lists.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": { "204": { "description": "Unpublished." } }
+      }
+    },
+    "/api/admin/projects/{id}/awards": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "awardBuyerProjectBidAsAdmin",
+        "summary": "Award on the buyer's behalf. Same conflict rules as the buyer award.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "example": { "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31" } } } },
+        "responses": { "200": { "description": "The project. Supplier name, city, and state are included. Phone and email are not." } }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key" }
+    },
+    "parameters": {
+      "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+      "IfNoneMatch": { "name": "If-None-Match", "in": "header", "required": false, "schema": { "type": "string" } }
+    }
+  },
+  "security": [{ "bearer": [] }, { "apiKey": [] }]
+}

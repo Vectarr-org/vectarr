@@ -31,7 +31,10 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Security.Claims;
 using Vectarr.Palooza.ApiBusiness.Services.BidLotServices;
+using Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices;
 using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.Classes.Projects;
+using Microsoft.Extensions.Options;
 using Vectarr.Palooza.WebApi.Auth;
 
 namespace Vectarr.Palooza.WebApi
@@ -170,7 +173,7 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<PartQaService>();
             services.AddScoped<BidLotService>();
             services.AddScoped<BuyerApiKeyService>();
-            services.AddScoped<IWebhookDns, DnsWebhookResolver>();
+services.AddScoped<IWebhookDns, DnsWebhookResolver>();
             services.AddHttpClient<IWebhookHttpSender, HttpWebhookSender>()
                 .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
             services.AddScoped<WebhookDispatcher>();
@@ -178,6 +181,11 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<BuyerWebhookService>();
             services.AddScoped<BidReceivedMailer>();
             services.AddHostedService<BidNotificationWorker>();
+            services.Configure<ProjectOrderOptions>(Configuration.GetSection(ProjectOrderOptions.SectionName));
+            services.AddScoped<BuyerProjectService>();
+            services.AddScoped(sp => new BuyerProjectOrderService(
+                sp.GetRequiredService<VectarrPostgresDBContext>(),
+                sp.GetRequiredService<IOptions<ProjectOrderOptions>>().Value));
 
             services.AddDefaultIdentity<UserAccount>(options => options.SignIn.RequireConfirmedAccount = false)
              .AddRoles<Model.IdentityRole>()  // <-- Add this line to enable role support
