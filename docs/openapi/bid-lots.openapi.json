@@ -411,7 +411,7 @@
         "summary": "Shop JWT or API key. amount is the price. leadTimeDays is the lead time. estimatedShipping is estimated shipping and is not added to amount. Null estimatedShipping is allowed.",
         "parameters": [{ "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "requestBody": { "required": true, "content": { "application/json": { "example": { "amount": 40, "leadTimeDays": 12, "estimatedShipping": 15 } } } },
-        "responses": { "201": { "description": "Bid saved. The lot read model includes leadTimeDays and estimatedShipping on each bid." }, "403": { "description": "account_banned" } }
+        "responses": { "201": { "description": "Shop view: public part fields (city, state, country) and only this shop's bids. amount is the price. estimatedShipping is estimated shipping and is not added to amount. No other shop's bid and no buyer postal code." }, "403": { "description": "shop_required or account_banned" } }
       }
     },
     "/api/bid-lots/parts/{partId}/bids/{bidId}": {
@@ -424,7 +424,19 @@
           { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
         ],
         "requestBody": { "required": true, "content": { "application/json": { "example": { "estimatedShipping": 22 } } } },
-        "responses": { "200": { "description": "Updated lot. amount is unchanged unless amount was sent." } }
+        "responses": { "200": { "description": "This shop's bids only. Another shop gets 403." }, "403": { "description": "shop_required, or not the shop that placed the bid." } }
+      }
+    },
+    "/api/bid-lots/parts/{partId}/bids/{bidId}/withdraw": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "withdrawPartBid",
+        "summary": "The shop that placed the bid withdraws it. Awarded bids stay. estimatedShipping is not charged.",
+        "parameters": [
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "This shop's bids only." }, "403": { "description": "shop_required, or not the owning shop." }, "409": { "description": "Awarded bid." } }
       }
     },
     "/api/bid-lots/{id}/parts/{partId}/bids/{bidId}/accept": {

@@ -571,12 +571,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "Scope must be part, lot, or package.");
             }
 
-            if (request.Amount == null || !ProjectMoney.IsValidAmount(request.Amount.Value))
+            if (request.Amount == null || !BuyerBidMoney.IsValidAmount(request.Amount.Value))
             {
                 return Problem(400, "Amount is required, in cents, from 0 to 100000000.");
             }
 
-            if (request.EstimatedShipping.HasValue && !ProjectMoney.IsValidAmount(request.EstimatedShipping.Value))
+            if (request.EstimatedShipping.HasValue && !BuyerBidMoney.IsValidAmount(request.EstimatedShipping.Value))
             {
                 return Problem(400, "estimatedShipping must be a non-negative amount in cents, or omitted.");
             }
@@ -1255,7 +1255,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             decimal sum = 0;
             foreach (var row in breakdown)
             {
-                if (!ProjectMoney.IsValidAmount(row.Amount))
+                if (!BuyerBidMoney.IsValidAmount(row.Amount))
                 {
                     return "Each lot amount must be a non-negative amount in cents.";
                 }

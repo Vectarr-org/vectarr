@@ -18,11 +18,12 @@ namespace Vectarr.Palooza.Tests
             await using var db = NewDb();
             var owner = await Identity(db, "buyer@example.com");
             var shop = await Identity(db, "shop@example.com");
+            await Shop(db, shop, "shop@example.com");
             var partId = await SeedPart(db, owner);
             var lots = new BidLotService(db, new MemoryFileStore(), NullLogger<BidLotService>.Instance);
 
-            var created = await lots.PlaceBidAsync(shop, null, partId, 40m, null, 7, CancellationToken.None, leadTimeDays: 12, estimatedShipping: 15m);
-            var bid = created.Lot!.Parts.Single().Bids.Single();
+            var created = await lots.PlaceBidAsync(shop, null, partId, 40m, null, CancellationToken.None, leadTimeDays: 12, estimatedShipping: 15m);
+            var bid = created.Shop!.Bids.Single();
             Assert.Equal(40m, bid.Amount);
             Assert.Equal(12, bid.LeadTimeDays);
             Assert.Equal(15m, bid.EstimatedShipping);
@@ -33,13 +34,13 @@ namespace Vectarr.Palooza.Tests
             Assert.Contains("\"estimatedShipping\":15", json);
             Assert.DoesNotContain("\"amount\":55", json);
 
-            var withoutShipping = await lots.PlaceBidAsync(shop, null, partId, 40m, null, 7, CancellationToken.None, leadTimeDays: 5, estimatedShipping: null);
-            var open = withoutShipping.Lot!.Parts.Single().Bids.Single(row => row.LeadTimeDays == 5);
+            var withoutShipping = await lots.PlaceBidAsync(shop, null, partId, 40m, null, CancellationToken.None, leadTimeDays: 5, estimatedShipping: null);
+            var open = withoutShipping.Shop!.Bids.Single(row => row.LeadTimeDays == 5);
             Assert.Null(open.EstimatedShipping);
             Assert.Equal(40m, open.Amount);
 
-            var updated = await lots.UpdateBidAsync(shop, null, partId, bid.Id, null, null, 22m, true, null, 7, CancellationToken.None);
-            var after = updated.Lot!.Parts.Single().Bids.Single(row => row.Id == bid.Id);
+            var updated = await lots.UpdateBidAsync(shop, null, partId, bid.Id, null, null, 22m, true, null, CancellationToken.None);
+            var after = updated.Shop!.Bids.Single(row => row.Id == bid.Id);
             Assert.Equal(40m, after.Amount);
             Assert.Equal(12, after.LeadTimeDays);
             Assert.Equal(22m, after.EstimatedShipping);
@@ -76,6 +77,16 @@ namespace Vectarr.Palooza.Tests
         {
             _ = estimatedShipping;
             return amount ?? 0m;
+        }
+
+        private static async Task Shop(VectarrPostgresDBContext db, int identityId, string email)
+        {
+            var identity = await db.Set<Identity>().SingleAsync(row => row.Id == identityId);
+            var user = new UserAccount { Email = email, UserName = email, Identity = identity };
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+            db.Set<Workshop>().Add(new Workshop { UserAccountId = user.Id, Email = email, Name = "Shop" });
+            await db.SaveChangesAsync();
         }
 
         private static async Task<Guid> SeedPart(VectarrPostgresDBContext db, int ownerId)

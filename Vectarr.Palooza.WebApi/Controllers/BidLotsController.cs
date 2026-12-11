@@ -145,13 +145,13 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 return owner.Error;
             }
 
-            var result = await _lots.PlaceBidAsync(owner.IdentityId, ApiKeyId(), partId, body?.Amount, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping);
-            if (result.Lot == null)
+            var result = await _lots.PlaceBidAsync(owner.IdentityId, ApiKeyId(), partId, body?.Amount, body?.Notes, cancellationToken, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping);
+            if (result.Shop == null)
             {
                 return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
             }
 
-            return StatusCode(result.StatusCode, new { code = result.Code, reviewStatus = result.Code == null ? "published" : "underReview", lot = result.Lot });
+            return StatusCode(result.StatusCode, new { code = result.Code, reviewStatus = result.Code == null ? "published" : "underReview", part = result.Shop });
         }
 
         [HttpPut("parts/{partId:guid}/bids/{bidId:guid}")]
@@ -163,13 +163,31 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 return owner.Error;
             }
 
-            var result = await _lots.UpdateBidAsync(owner.IdentityId, ApiKeyId(), partId, bidId, body?.Amount, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping, body != null && body.EstimatedShippingSet, body?.Notes, _unitOfWork.Workshop?.Id, cancellationToken);
-            if (result.Lot == null)
+            var result = await _lots.UpdateBidAsync(owner.IdentityId, ApiKeyId(), partId, bidId, body?.Amount, body?.LeadTimeDays ?? body?.LeadDays, body?.EstimatedShipping, body != null && body.EstimatedShippingSet, body?.Notes, cancellationToken);
+            if (result.Shop == null)
             {
                 return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
             }
 
-            return Ok(result.Lot);
+            return Ok(result.Shop);
+        }
+
+        [HttpPost("parts/{partId:guid}/bids/{bidId:guid}/withdraw")]
+        public async Task<IActionResult> WithdrawBid(Guid partId, Guid bidId, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.WithdrawBidAsync(owner.IdentityId, ApiKeyId(), partId, bidId, cancellationToken);
+            if (result.Shop == null)
+            {
+                return StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Code = result.Code, Message = result.Message });
+            }
+
+            return Ok(result.Shop);
         }
 
         [HttpPost("parts/{partId:guid}/questions")]
