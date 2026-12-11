@@ -1,0 +1,222 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Vectarr package uploads",
+    "version": "1.0.0",
+    "description": "Create a draft package upload, send a zip of CAD and drawing files plus manifest.csv and lots.csv, poll status, read validation, then publish. Nothing is published automatically. Live spec: https://api.vectarr.com/openapi.json."
+  },
+  "servers": [{ "url": "https://api.vectarr.com" }],
+  "tags": [
+    { "name": "Package uploads" },
+    { "name": "Admin" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-Api-Key" }
+    },
+    "schemas": {
+      "Counts": {
+        "type": "object",
+        "properties": {
+          "lotCount": { "type": "integer" },
+          "partCount": { "type": "integer" },
+          "pieceCount": { "type": "integer" },
+          "partFileCount": { "type": "integer", "description": "Part CAD and drawing attachments. A shared file counts once per part." },
+          "referenceFileCount": { "type": "integer", "description": "Lot reference files. Not included in partFileCount." },
+          "errorCount": { "type": "integer" },
+          "warningCount": { "type": "integer" }
+        }
+      },
+      "Page": {
+        "type": "object",
+        "properties": {
+          "uploadId": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["draft", "published"] },
+          "outcome": { "type": "string", "enum": ["pending", "valid", "validWithWarnings", "invalid"] },
+          "title": { "type": "string", "example": "Package upload" },
+          "clientReference": { "type": "string", "nullable": true },
+          "summary": { "type": "string" },
+          "counts": { "$ref": "#/components/schemas/Counts" },
+          "lots": { "type": "array", "items": { "type": "object" } },
+          "bidLotIds": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "publishedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "publishedBy": { "type": "string", "nullable": true, "enum": ["buyer", "admin", null] },
+          "replayed": { "type": "boolean" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/api/package-uploads": {
+      "post": {
+        "tags": ["Package uploads"],
+        "operationId": "createPackageUpload",
+        "summary": "Create a draft upload. Send the zip next. Does not publish.",
+        "security": [{ "bearer": [] }, { "apiKey": [] }],
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "schema": { "type": "string", "maxLength": 200 } }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "clientReference": { "type": "string", "maxLength": 120 } }
+              },
+              "example": { "clientReference": "agent-run-1" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Draft created. outcome is pending.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Page" } } } },
+          "200": { "description": "Idempotency-Key replay. replayed is true." }
+        }
+      }
+    },
+    "/api/package-uploads/{uploadId}/archive": {
+      "post": {
+        "tags": ["Package uploads"],
+        "operationId": "uploadPackageArchive",
+        "summary": "Send the zip. Runs the validator and sends upload.validated. Stays draft.",
+        "security": [{ "bearer": [] }, { "apiKey": [] }],
+        "parameters": [
+          { "name": "uploadId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "archive": { "type": "string", "format": "binary", "description": "Zip with manifest.csv, optional lots.csv, and CAD or drawing files." }
+                },
+                "required": ["archive"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Validation. outcome is valid, validWithWarnings, or invalid. Includes errors and warnings." },
+          "409": { "description": "This upload already has a package." }
+        }
+      }
+    },
+    "/api/package-uploads/{uploadId}": {
+      "get": {
+        "tags": ["Package uploads"],
+        "operationId": "getPackageUpload",
+        "summary": "Status page model for one upload.",
+        "security": [{ "bearer": [] }, { "apiKey": [] }],
+        "parameters": [
+          { "name": "uploadId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Draft or published status, counts, and lot rows.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Page" } } } },
+          "404": { "description": "Not your upload." }
+        }
+      }
+    },
+    "/api/package-uploads/{uploadId}/validation": {
+      "get": {
+        "tags": ["Package uploads"],
+        "operationId": "getPackageUploadValidation",
+        "summary": "Validation report: counts, errors, and warnings.",
+        "security": [{ "bearer": [] }, { "apiKey": [] }],
+        "parameters": [
+          { "name": "uploadId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Page model plus errors and warnings." },
+          "404": { "description": "Not your upload." }
+        }
+      }
+    },
+    "/api/package-uploads/{uploadId}/publish": {
+      "post": {
+        "tags": ["Package uploads"],
+        "operationId": "publishPackageUpload",
+        "summary": "Buyer publishes a valid or valid-with-warnings package. Invalid stays draft.",
+        "security": [{ "bearer": [] }, { "apiKey": [] }],
+        "parameters": [
+          { "name": "uploadId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Published. publishedBy is buyer. A second call returns the same page." },
+          "409": { "description": "Outcome is pending or invalid." }
+        }
+      }
+    },
+    "/api/admin/package-uploads/{uploadId}/publish": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "adminPublishPackageUpload",
+        "summary": "Vectarr admin publishes the package. publishedBy is admin.",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "uploadId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Published." },
+          "403": { "description": "Not a Vectarr admin." },
+          "409": { "description": "Outcome is pending or invalid." }
+        }
+      }
+    },
+    "/api/admin/package-upload-alerts": {
+      "get": {
+        "tags": ["Admin"],
+        "operationId": "listPackageUploadAlerts",
+        "summary": "Alert queue for packages with errors or warnings.",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["open", "acknowledged"] } }
+        ],
+        "responses": {
+          "200": { "description": "{ alerts: [...] }. A clean valid package is not queued." }
+        }
+      }
+    },
+    "/api/admin/package-upload-alerts/{id}/acknowledge": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "acknowledgePackageUploadAlert",
+        "summary": "Mark an alert acknowledged.",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "204": { "description": "Acknowledged." },
+          "404": { "description": "Unknown alert." }
+        }
+      }
+    }
+  },
+  "webhooks": {
+    "upload.validated": {
+      "post": {
+        "summary": "Sent when a zip has been checked. Includes counts, errors, and warnings.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "type": "upload.validated",
+                "data": {
+                  "uploadId": "4f1c2a10-6b4a-4f0e-9c1a-2b7e0d5a9c31",
+                  "outcome": "validWithWarnings",
+                  "counts": { "lotCount": 14, "partCount": 228, "pieceCount": 575, "partFileCount": 606, "referenceFileCount": 12, "errorCount": 0, "warningCount": 2 },
+                  "errors": [],
+                  "warnings": [{ "code": "manifest", "severity": "warning", "message": "file_count is 99 but 3 part files matched." }]
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Receiver accepted the event." } }
+      }
+    }
+  }
+}

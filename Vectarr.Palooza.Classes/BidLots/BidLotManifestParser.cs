@@ -6,8 +6,8 @@ using Vectarr.Palooza.Classes.Jobs;
 namespace Vectarr.Palooza.Classes.BidLots
 {
     /// <summary>
-    /// Parses a bid-lot manifest from CSV or JSON. Invalid rows become issues and are left out of
-    /// the document. A submit with any error is rejected as a whole so a partial BOM is never saved.
+    /// Parses a package manifest from CSV or JSON. Invalid rows become issues and are left out of
+    /// the document. A submit with any error is rejected as a whole so a partial package is never saved.
     /// </summary>
     public static class BidLotManifestParser
     {
@@ -310,8 +310,14 @@ namespace Vectarr.Palooza.Classes.BidLots
                     part.QtyPerCart = perCart;
                 }
 
-                if (Cell("fileCount").Length > 0 && int.TryParse(Cell("fileCount"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fileCount))
+                if (Cell("fileCount").Length > 0)
                 {
+                    if (!int.TryParse(Cell("fileCount"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fileCount) || fileCount < 0)
+                    {
+                        result.Issues.Add(Error(BidLotIssueCode.BadRow, part.Row, part.PartNumber, "file_count must be a whole number from 0 up."));
+                        continue;
+                    }
+
                     part.FileCount = fileCount;
                 }
 
@@ -392,7 +398,13 @@ namespace Vectarr.Palooza.Classes.BidLots
 
             if (part.Material != null && part.Material.Length > BidLotLimits.MaxMaterialLength)
             {
-                result.Issues.Add(Error(BidLotIssueCode.BadRow, part.Row, part.PartNumber, "material is longer than 120 characters."));
+                result.Issues.Add(Error(BidLotIssueCode.BadRow, part.Row, part.PartNumber, "material is longer than " + BidLotLimits.MaxMaterialLength + " characters."));
+                return false;
+            }
+
+            if (part.Material != null && !IsAcceptableMaterial(part.Material))
+            {
+                result.Issues.Add(Error(BidLotIssueCode.BadMaterial, part.Row, part.PartNumber, "material must be letters, numbers, and ordinary punctuation."));
                 return false;
             }
 
@@ -463,6 +475,28 @@ namespace Vectarr.Palooza.Classes.BidLots
             }
 
             return true;
+        }
+
+        public static bool IsAcceptableMaterial(string material)
+        {
+            var sawToken = false;
+            foreach (var ch in material)
+            {
+                if (char.IsLetterOrDigit(ch))
+                {
+                    sawToken = true;
+                    continue;
+                }
+
+                if (ch is ' ' or '-' or '_' or '/' or '+' or '.' or ',' or '(' or ')' or '%' or '&' or '\'' or ':')
+                {
+                    continue;
+                }
+
+                return false;
+            }
+
+            return sawToken;
         }
 
         public static string? ValidateLotFields(BidLotManifestDocument document)

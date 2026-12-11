@@ -37,9 +37,15 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal("LH", hub.Hands);
             Assert.Contains("lots/LOT-04_example/MC-048/MC-048_b_LH.step", hub.Files);
             var hubMatch = assembly.PartMatches.Single(match => match.Part.PartNumber == "MC-048");
-            Assert.Equal(4, hubMatch.Files.Count);
-            Assert.Contains(hubMatch.Files, file => file.RelativePath == "_reference/LOT-04-notes.pdf");
-            Assert.Equal("tube", assembly.Lots.Single(lot => lot.ClientReference == "LOT-09").Process);
+            Assert.Equal(3, hubMatch.Files.Count);
+            Assert.DoesNotContain(hubMatch.Files, file => file.RelativePath == "_reference/LOT-04-notes.pdf");
+            var references = assembly.ReferenceMatches.Single(match => match.LotKey == "LOT-04");
+            Assert.Single(references.Files);
+            Assert.Equal("_reference/LOT-04-notes.pdf", references.Files[0].RelativePath);
+            var finish = assembly.Lots.Single(lot => lot.ClientReference == "LOT-09");
+            Assert.Equal("tube", finish.Process);
+            Assert.True(finish.Parts.Single().FinishingOnly);
+            Assert.DoesNotContain(assembly.Issues, issue => issue.Code == BidLotIssueCode.NoFile);
         }
 
         [Fact]

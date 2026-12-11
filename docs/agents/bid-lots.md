@@ -74,7 +74,9 @@ The shop column set is accepted. Unknown columns are copied into the part notes 
 
 `lots.csv` columns: `lot_id,lot_name,kind,process,part_count,piece_count,parts,folder,reference_files`. Reference files are attached to the lot. `process` is free text (`CNC`, `tube`, `wire`, `sheet`, and the rest). Requirements may be quoted multi-line text.
 
-A part with no file is a warning, not an error, so a finish-only row can be posted. Extra files are `unmatchedFile` warnings. A named file that is missing is an error.
+A manufactured part with no file is a warning, not an error. A finishing lot (`kind` `finishing`, or `file_count` 0 and no files listed) may omit CAD and does not warn. Extra files are `unmatchedFile` warnings. A named file that is missing is an error. One file may be listed on several parts or lots. Lot reference files are counted apart from part files. Material may be up to 500 characters. If the zip contains both a CSV manifest and a JSON manifest, the CSV is used. When they disagree, the report includes `manifestConflict`.
+
+For the draft package flow (create an upload, send the zip, poll status, read validation, then publish), see `docs/agents/package-uploads.md`.
 
 Zip limits: 500 MB compressed, 2 GB uncompressed, 2000 entries, 150 MB per file. Entry names are never used as filesystem paths.
 
@@ -106,7 +108,7 @@ The response includes `secret` once (`whsec_...`). It is stored so Vectarr can s
 
 Private, loopback, link-local, and metadata addresses are rejected, including a public name that resolves to one of those. Redirects are not followed.
 
-Events: `bid.received`, `bid.accepted`, `lot.status_changed`, `lot.deadline_passed`, and `webhook.ping`.
+Events: `bid.received`, `bid.accepted`, `lot.status_changed`, `lot.deadline_passed`, `upload.validated`, and `webhook.ping`.
 
 Each POST has `X-Vectarr-Signature: t=<unix seconds>,v1=<hex>` and `X-Vectarr-Timestamp`. `v1` is HMAC-SHA256 of `{t}.{raw body}` using the secret. Reject timestamps more than 5 minutes off.
 

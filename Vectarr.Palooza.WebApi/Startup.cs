@@ -173,6 +173,7 @@ services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
             services.AddScoped<ContactModerationService>();
             services.AddScoped<PartQaService>();
             services.AddScoped<BidLotService>();
+            services.AddScoped<PackageUploadService>();
             services.AddScoped<BuyerApiKeyService>();
 services.AddScoped<IWebhookDns, DnsWebhookResolver>();
             services.AddHttpClient<IWebhookHttpSender, HttpWebhookSender>()
