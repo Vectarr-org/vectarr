@@ -43,6 +43,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public string SupplierLabel { get; set; } = "";
         public AwardedSupplierModel? AwardedSupplier { get; set; }
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
         public string? Notes { get; set; }
@@ -167,6 +168,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public string SupplierLabel { get; set; } = "";
         public AwardedSupplierModel? AwardedSupplier { get; set; }
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
         public int LeadDays { get; set; }
         public List<BuyerProjectOrderPartModel> Parts { get; set; } = [];
     }
@@ -179,6 +181,9 @@ namespace Vectarr.Palooza.Classes.Projects
         public string ChargeMessage { get; set; } = "";
         public string Currency { get; set; } = "usd";
         public decimal Total { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
+        public string EstimatedAllInLabel { get; set; } = ProjectShippingEstimate.AllInLabel;
         public bool Replayed { get; set; }
         public DateTime CreatedAt { get; set; }
         public List<BuyerProjectOrderLineModel> Lines { get; set; } = [];
@@ -241,6 +246,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public Guid? PackageId { get; set; }
         public List<Guid>? PartIds { get; set; }
         public decimal? Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
         public string? Currency { get; set; }
         public int? LeadDays { get; set; }
         public string? Notes { get; set; }

@@ -81,6 +81,7 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.Status).IsRequired().HasMaxLength(32);
             builder.Property(x => x.Currency).IsRequired().HasMaxLength(8);
             builder.Property(x => x.Amount).HasPrecision(12, 2);
+            builder.Property(x => x.EstimatedShipping).HasPrecision(12, 2);
             builder.Property(x => x.Notes).HasColumnType("text");
             builder.HasIndex(x => new { x.BuyerProjectId, x.Status });
             builder.HasOne(x => x.BuyerProject)
@@ -214,6 +215,7 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.SupplierCity).HasMaxLength(80);
             builder.Property(x => x.SupplierState).HasMaxLength(80);
             builder.Property(x => x.Amount).HasPrecision(12, 2);
+            builder.Property(x => x.EstimatedShipping).HasPrecision(12, 2);
             builder.HasOne(x => x.Order)
                 .WithMany(x => x.Lines)
                 .HasForeignKey(x => x.BuyerProjectOrderId)

@@ -3,7 +3,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace Vectarr.Palooza.Model
 {
     /// <summary>
-    /// A shop price for a part, a lot, or a package. The amount is the shop's price.
+    /// A shop price for a part, a lot, or a package. Amount is the price only.
+    /// EstimatedShipping is a nullable display estimate and is never added to Amount.
     /// There is no markup column and no internal cost column on this table.
     /// </summary>
     [Table("Quote.BuyerProjectBids")]
@@ -20,6 +21,8 @@ namespace Vectarr.Palooza.Model
         public int? BuyerProjectPackageId { get; set; }
         public virtual BuyerProjectPackage? Package { get; set; }
         public decimal Amount { get; set; }
+        /// <summary>Nullable vendor shipping estimate. Display only. Not part of Amount.</summary>
+        public decimal? EstimatedShipping { get; set; }
         public string Currency { get; set; } = "usd";
         public int LeadDays { get; set; }
         public string? Notes { get; set; }

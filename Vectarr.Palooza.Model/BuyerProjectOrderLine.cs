@@ -15,6 +15,8 @@ namespace Vectarr.Palooza.Model
         public string? SupplierCity { get; set; }
         public string? SupplierState { get; set; }
         public decimal Amount { get; set; }
+        /// <summary>Copied from the bid for display. Not included in the order total.</summary>
+        public decimal? EstimatedShipping { get; set; }
         public int LeadDays { get; set; }
         public virtual ICollection<BuyerProjectOrderLinePart> Parts { get; set; } = new List<BuyerProjectOrderLinePart>();
     }

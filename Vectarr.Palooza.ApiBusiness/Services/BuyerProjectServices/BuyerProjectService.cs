@@ -566,6 +566,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "Amount is required, in cents, from 0 to 100000000.");
             }
 
+            if (request.EstimatedShipping.HasValue && !ProjectMoney.IsValidAmount(request.EstimatedShipping.Value))
+            {
+                return Problem(400, "estimatedShipping must be a non-negative amount in cents, or omitted.");
+            }
+
             if (request.LeadDays == null || request.LeadDays < 0 || request.LeadDays > 3650)
             {
                 return Problem(400, "Lead days must be from 0 to 3650.");
@@ -588,6 +593,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 WorkshopId = workshopId,
                 Scope = scope,
                 Amount = request.Amount.Value,
+                EstimatedShipping = request.EstimatedShipping,
                 Currency = currency,
                 LeadDays = request.LeadDays.Value,
                 Notes = Clean(request.Notes, 4000),
@@ -1278,6 +1284,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 PackageId = bid.BuyerProjectPackageId is int packageId && packagePublic.TryGetValue(packageId, out var packageValue) ? packageValue : null,
                 SupplierLabel = ProjectSupplierLabels.For(bid.WorkshopId, labels),
                 Amount = bid.Amount,
+                EstimatedShipping = bid.EstimatedShipping,
                 LeadDays = bid.LeadDays,
                 Currency = bid.Currency,
                 Status = bid.Status,
@@ -1416,6 +1423,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 SupplierLabel = audience == Audience.Shop ? "You" : ProjectSupplierLabels.For(bid.WorkshopId, WorkshopIds(graph)),
                 AwardedSupplier = shop == null ? null : new AwardedSupplierModel { Name = shop.Name, City = shop.City, State = shop.State },
                 Amount = bid.Amount,
+                EstimatedShipping = bid.EstimatedShipping,
                 Currency = bid.Currency,
                 LeadDays = bid.LeadDays,
                 Notes = bid.Notes,

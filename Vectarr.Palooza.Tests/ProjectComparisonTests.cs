@@ -207,6 +207,57 @@ namespace Vectarr.Palooza.Tests
         }
 
         [Fact]
+        public void ShippingStaysOutOfThePriceAndTheAllInFigureIsOnlyAnEstimate()
+        {
+            var result = ProjectComparison.Compare(new ProjectComparisonInput
+            {
+                AllowSplitBidding = true,
+                Lots =
+                [
+                    Lot("lot-a", "CNC", true, ("p1", "A")),
+                    Lot("lot-b", "Tube", true, ("p2", "B"))
+                ],
+                Packages = [new ComparisonPackage { Id = "pkg", Name = "Whole package", Kind = "whole", LotIds = ["lot-a", "lot-b"] }],
+                Bids =
+                [
+                    WithShipping(LotBid("cheap", "lot-a", "Supplier A", 40m, 5, "p1"), 30m),
+                    WithShipping(LotBid("dear", "lot-b", "Supplier B", 70m, 8, "p2"), 5m),
+                    WithShipping(PackageBid("pkg-bid", "pkg", "Supplier C", 120m, 6, "p1", "p2"), 0m)
+                ]
+            }, At);
+
+            Assert.Equal("cheap", result.Lots.Single(lot => lot.Id == "lot-a").Best!.BidId);
+            Assert.Equal(40m, result.Lots.Single(lot => lot.Id == "lot-a").Best!.Amount);
+            Assert.Equal(30m, result.Lots.Single(lot => lot.Id == "lot-a").Best!.EstimatedShipping);
+            Assert.Equal(70m, result.Lots.Single(lot => lot.Id == "lot-a").Best!.EstimatedAllIn);
+            Assert.Equal(110m, result.Split.Amount);
+            Assert.Equal(35m, result.Split.EstimatedShipping);
+            Assert.Equal(145m, result.Split.EstimatedAllIn);
+            Assert.Equal(8, result.Split.LeadDays);
+            Assert.Equal(120m, result.BestPackage!.Amount);
+            Assert.Equal(0m, result.BestPackage.EstimatedShipping);
+            Assert.Equal(120m, result.BestPackage.EstimatedAllIn);
+            Assert.Equal("split", result.LowerOption);
+            Assert.Equal(ProjectShippingEstimate.AllInLabel, result.EstimatedAllInLabel);
+
+            var missing = ProjectComparison.Compare(Input(
+                Lot("lot-a", "CNC", true, ("p1", "A")),
+                WithShipping(LotBid("open", "lot-a", "Supplier A", 10m, 3, "p1"), null)), At);
+            Assert.Equal(10m, missing.Split.Amount);
+            Assert.Null(missing.Split.EstimatedShipping);
+            Assert.Null(missing.Split.EstimatedAllIn);
+
+            var both = ProjectComparison.Compare(Input(
+                Lot("lot-a", "CNC", true, ("p1", "A"), ("p2", "B")),
+                WithShipping(PartBid("part-1", "Supplier A", 10m, 2, "p1"), 4m),
+                WithShipping(PartBid("part-2", "Supplier B", 12m, 9, "p2"), 6m)), At);
+            Assert.Equal(22m, both.Lots[0].Best!.Amount);
+            Assert.Equal(10m, both.Lots[0].Best.EstimatedShipping);
+            Assert.Equal(32m, both.Lots[0].Best.EstimatedAllIn);
+            Assert.Equal(9, both.Lots[0].Best.LeadDays);
+        }
+
+        [Fact]
         public void SupplierLabelsFollowWorkshopIdOrder()
         {
             Assert.Equal("Supplier A", ProjectSupplierLabels.For(2, [10, 2]));
@@ -259,6 +310,12 @@ namespace Vectarr.Palooza.Tests
                 Status = "submitted",
                 PartIds = [partId]
             };
+        }
+
+        private static ComparisonBid WithShipping(ComparisonBid bid, decimal? estimatedShipping)
+        {
+            bid.EstimatedShipping = estimatedShipping;
+            return bid;
         }
 
         private static ComparisonBid PackageBid(string id, string packageId, string label, decimal amount, int lead, params string[] parts)

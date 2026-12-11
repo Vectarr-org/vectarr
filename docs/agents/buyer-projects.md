@@ -125,7 +125,7 @@ Package. Do not send `partIds`. The server snapshots every current part. A break
 }
 ```
 
-Amount is a non-negative decimal with at most two places, up to 100000000. Lead days are 0 to 3650. A second submitted bid from the same shop on the same part, lot, or package is 409 until they `POST /api/shop/projects/{id}/bids/{bidId}/withdraw`.
+Amount is the price only. `estimatedShipping` is optional, the same kind of amount, and is omitted when the shop has no estimate. It is never added to `amount`. Some shops ship the goods themselves, so a buyer must not treat a missing estimate as zero or fold it into the price. Lead days are 0 to 3650. A second submitted bid from the same shop on the same part, lot, or package is 409 until they `POST /api/shop/projects/{id}/bids/{bidId}/withdraw`.
 
 The shop response shows that shop's bids only, with `supplierLabel: "You"`. Other shops' prices are not included.
 
@@ -156,6 +156,7 @@ A bid on the buyer payload:
   "supplierLabel": "Supplier A",
   "awardedSupplier": null,
   "amount": 80.00,
+  "estimatedShipping": 15.00,
   "currency": "usd",
   "leadDays": 9,
   "notes": "CNC only",
@@ -176,7 +177,7 @@ An admin `GET /api/admin/projects/{id}` uses the same shape and fills `awardedSu
 
 For each lot that allows split bidding, the best choice is the lowest submitted amount, then the bid that covers more parts, then the shorter lead time, then the bid id. A part-by-part total competes with lot bids. When price and coverage are equal, one lot bid wins over a mix of part bids. Lots with split bidding off are listed and their parts count as uncovered.
 
-`split.amount` is the sum of those choices. `split.leadDays` is the longest chosen lead time. `split.coversAllParts` is false when any part is uncovered. Uncovered parts are listed. They are not given a price.
+`split.amount` is the sum of those prices. `split.estimatedShipping` is the sum of the chosen estimates, or null when any chosen bid omitted shipping. `split.estimatedAllIn` is `amount + estimatedShipping` when both exist, and null otherwise. `estimatedAllInLabel` says the sum is an estimate and is not charged. `split.leadDays` is the longest chosen lead time. The winning bid is chosen on price, not on the all-in estimate. `split.coversAllParts` is false when any part is uncovered. Uncovered parts are listed. They are not given a price.
 
 A package bid is the best for that package only when it covers every part currently in the package. A bid placed before a part was added does not count as complete.
 
@@ -198,7 +199,7 @@ Feature flag: `ProjectOrders:Enabled` in appsettings. Default **false**. The sec
 
 While the flag is off, `POST /api/projects/{id}/orders` and `POST /api/projects/{id}/orders/{orderId}/charge` return 404 `{ "message": "Project orders are not enabled." }` and write nothing.
 
-While it is on, create builds one order from the awarded bids. Each line is one awarded bid: the bid amount, the parts that bid covers, and the supplier label plus name, city, and state. `total` is the sum of those amounts. No markup is added. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409.
+While it is on, create builds one order from the awarded bids. Each line is one awarded bid: the bid price, `estimatedShipping` when the shop sent one, the parts that bid covers, and the supplier label plus name, city, and state. `total` is the sum of the prices only. `estimatedShipping` and `estimatedAllIn` on the order are display fields. They are null when any line has no shipping estimate. No markup is added, and shipping is not charged. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409.
 
 `charge` sets `chargeStatus` to `notCharged` and does not call a payment provider. `chargeMessage` says nothing was charged. This path does not use instant-quote checkout.
 
@@ -227,6 +228,6 @@ While it is on, create builds one order from the awarded bids. Each line is one 
 
 ## Deploy
 
-Apply EF Core migration `AddBuyerProjects` on deploy. It was not applied here.
+Apply EF Core migrations `AddBuyerProjects` and `AddBuyerProjectEstimatedShipping` on deploy. They were not applied here.
 
 Rebase note: this migration edits `VectarrPostgresDBContextModelSnapshot`. If bid-lot work adds another migration first, regenerate this one after the rebase. New types are in their own files. `BidLot`, `BidLotPart`, `BidLotService`, and the bid-lot controllers were not edited.

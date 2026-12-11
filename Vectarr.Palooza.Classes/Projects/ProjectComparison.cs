@@ -38,6 +38,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public string? PackageId { get; set; }
         public string SupplierLabel { get; set; } = "";
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
         public int LeadDays { get; set; }
         public string Currency { get; set; } = "usd";
         public string Status { get; set; } = BuyerProjectBidStatuses.Submitted;
@@ -68,6 +69,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public string Status { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
         public string? Notes { get; set; }
@@ -84,6 +87,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public List<string> BidIds { get; set; } = [];
         public List<string> SupplierLabels { get; set; } = [];
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
         public List<string> CoveredPartIds { get; set; } = [];
         public List<ComparisonPartRef> UncoveredParts { get; set; } = [];
@@ -103,6 +108,8 @@ namespace Vectarr.Palooza.Classes.Projects
     public sealed class SplitPlan
     {
         public decimal? Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public int? LeadDays { get; set; }
         public bool CoversAllParts { get; set; }
         public List<string> SupplierLabels { get; set; } = [];
@@ -115,6 +122,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public string Status { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
         public string? Notes { get; set; }
@@ -129,6 +138,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public string BidId { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
     }
 
@@ -149,6 +160,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public string BidId { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
         public decimal Amount { get; set; }
+        public decimal? EstimatedShipping { get; set; }
+        public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
     }
 
@@ -161,11 +174,12 @@ namespace Vectarr.Palooza.Classes.Projects
     public sealed class ProjectComparisonResult
     {
         public const string Basis =
-            "Best split picks, per lot, the lowest submitted amount, then the bid that covers more parts, then the shorter lead time, then the bid id. A part-by-part total competes with lot bids. Equal price and coverage prefer one lot bid. Lead time for a plan is the longest chosen lead time. A package bid counts only when it covers every current part in that package. lowerOption compares complete plans only.";
+            "Best split picks, per lot, the lowest submitted price, then the bid that covers more parts, then the shorter lead time, then the bid id. estimatedShipping is reported separately and is not part of that price. estimatedAllIn adds them only as a labeled estimate. A part-by-part total competes with lot bids. Equal price and coverage prefer one lot bid. Lead time for a plan is the longest chosen lead time. A package bid counts only when it covers every current part in that package. lowerOption compares complete prices only, not the shipping estimate.";
 
         public string Currency { get; set; } = "usd";
         public DateTime GeneratedAt { get; set; }
         public string Rule { get; set; } = Basis;
+        public string EstimatedAllInLabel { get; set; } = ProjectShippingEstimate.AllInLabel;
         public List<LotComparison> Lots { get; set; } = [];
         public SplitPlan Split { get; set; } = new();
         public List<PackageComparison> Packages { get; set; } = [];
@@ -240,9 +254,13 @@ namespace Vectarr.Palooza.Classes.Projects
             var coveredBySplit = chosen.SelectMany(candidate => candidate.Covered).ToHashSet(StringComparer.Ordinal);
             var allParts = lots.SelectMany(lot => lot.Parts).ToList();
             var uncovered = allParts.Where(part => !coveredBySplit.Contains(part.Id)).ToList();
+            var splitShipping = chosen.Count == 0 ? null : ProjectShippingEstimate.Sum(chosen.Select(candidate => candidate.EstimatedShipping));
+            var splitAmount = chosen.Count == 0 ? (decimal?)null : chosen.Sum(candidate => candidate.Amount);
             var split = new SplitPlan
             {
-                Amount = chosen.Count == 0 ? null : chosen.Sum(candidate => candidate.Amount),
+                Amount = splitAmount,
+                EstimatedShipping = splitShipping,
+                EstimatedAllIn = splitAmount.HasValue ? ProjectShippingEstimate.AllIn(splitAmount.Value, splitShipping) : null,
                 LeadDays = chosen.Count == 0 ? null : chosen.Max(candidate => candidate.LeadDays),
                 CoversAllParts = allParts.Count > 0 && uncovered.Count == 0,
                 SupplierLabels = chosen.SelectMany(candidate => candidate.Labels).Distinct(StringComparer.Ordinal).OrderBy(label => label, StringComparer.Ordinal).ToList(),
@@ -289,6 +307,8 @@ namespace Vectarr.Palooza.Classes.Projects
                             BidId = bestBid.Id,
                             SupplierLabel = bestBid.SupplierLabel,
                             Amount = bestBid.Amount,
+                            EstimatedShipping = bestBid.EstimatedShipping,
+                            EstimatedAllIn = bestBid.EstimatedAllIn,
                             LeadDays = bestBid.LeadDays
                         }
                 };
@@ -314,6 +334,8 @@ namespace Vectarr.Palooza.Classes.Projects
                     BidId = winner.Bid.Id,
                     SupplierLabel = winner.Bid.SupplierLabel,
                     Amount = winner.Bid.Amount,
+                    EstimatedShipping = winner.Bid.EstimatedShipping,
+                    EstimatedAllIn = winner.Bid.EstimatedAllIn,
                     LeadDays = winner.Bid.LeadDays
                 };
             }
@@ -373,6 +395,7 @@ namespace Vectarr.Palooza.Classes.Projects
                     [bid.Id],
                     [bid.SupplierLabel],
                     bid.Amount,
+                    bid.EstimatedShipping,
                     bid.LeadDays,
                     covered,
                     bid.Id));
@@ -420,6 +443,7 @@ namespace Vectarr.Palooza.Classes.Projects
                 chosen.Select(bid => bid.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList(),
                 chosen.Select(bid => bid.SupplierLabel).Distinct(StringComparer.Ordinal).OrderBy(label => label, StringComparer.Ordinal).ToList(),
                 chosen.Sum(bid => bid.Amount),
+                ProjectShippingEstimate.Sum(chosen.Select(bid => bid.EstimatedShipping)),
                 chosen.Max(bid => bid.LeadDays),
                 chosen.SelectMany(bid => bid.PartIds).Where(id => lot.Parts.Any(part => part.Id == id)).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList(),
                 CompositeKey);
@@ -435,6 +459,8 @@ namespace Vectarr.Palooza.Classes.Projects
                 BidIds = candidate.BidIds,
                 SupplierLabels = candidate.Labels.OrderBy(label => label, StringComparer.Ordinal).ToList(),
                 Amount = candidate.Amount,
+                EstimatedShipping = candidate.EstimatedShipping,
+                EstimatedAllIn = ProjectShippingEstimate.AllIn(candidate.Amount, candidate.EstimatedShipping),
                 LeadDays = candidate.LeadDays,
                 CoveredPartIds = candidate.Covered,
                 UncoveredParts = uncovered.Select(id => new ComparisonPartRef { Id = id, PartNumber = partLookup.GetValueOrDefault(id) ?? "" }).ToList()
@@ -465,6 +491,8 @@ namespace Vectarr.Palooza.Classes.Projects
                         Status = bid.Status,
                         SupplierLabel = bid.SupplierLabel,
                         Amount = bid.Amount,
+                        EstimatedShipping = bid.EstimatedShipping,
+                        EstimatedAllIn = ProjectShippingEstimate.AllIn(bid.Amount, bid.EstimatedShipping),
                         Currency = NormalizeCurrency(bid.Currency),
                         LeadDays = bid.LeadDays,
                         Notes = bid.Notes,
@@ -491,6 +519,8 @@ namespace Vectarr.Palooza.Classes.Projects
                 Status = bid.Status,
                 SupplierLabel = bid.SupplierLabel,
                 Amount = bid.Amount,
+                EstimatedShipping = bid.EstimatedShipping,
+                EstimatedAllIn = ProjectShippingEstimate.AllIn(bid.Amount, bid.EstimatedShipping),
                 Currency = NormalizeCurrency(bid.Currency),
                 LeadDays = bid.LeadDays,
                 Notes = bid.Notes,
@@ -539,6 +569,7 @@ namespace Vectarr.Palooza.Classes.Projects
             List<string> BidIds,
             List<string> Labels,
             decimal Amount,
+            decimal? EstimatedShipping,
             int LeadDays,
             List<string> Covered,
             string SortKey);

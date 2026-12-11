@@ -382,7 +382,7 @@ namespace Vectarr.Palooza.Tests
             Assert.DoesNotContain("QuoteRequest", source);
             Assert.DoesNotContain("dueToday", source);
             Assert.DoesNotContain("RateCard", source);
-            Assert.DoesNotContain("Shipping", source);
+            Assert.DoesNotContain("Bid.Shipping", source);
 
             await using var db = NewDb();
             var owner = await Identity(db, "buyer-a@example.com");
@@ -441,6 +441,102 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal("notCharged", charged.Order!.ChargeStatus);
             Assert.Equal(125m, charged.Order.Total);
             Assert.Contains("Nothing was charged", charged.Order.ChargeMessage);
+        }
+
+        [Fact]
+        public async Task EstimatedShippingIsSeparateOnEveryScopeAndIsNotCharged()
+        {
+            await using var db = NewDb();
+            var owner = await Identity(db, "buyer-a@example.com");
+            var seeded = await Seed(db, owner);
+            var projects = new BuyerProjectService(db);
+            var shop = await Shop(db, "Secret Shop", "hidden-shop@example.com", "555-0199");
+            var other = await Shop(db, "Other Shop", "other-shop@example.com", "555-0101");
+
+            var part = await projects.SubmitBidAsync(shop, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "part",
+                PartId = seeded.PartA1,
+                Amount = 18m,
+                EstimatedShipping = 4.50m,
+                LeadDays = 3
+            }, CancellationToken.None);
+            Assert.Equal(201, part.StatusCode);
+            Assert.Equal(18m, part.Bid!.Amount);
+            Assert.Equal(4.50m, part.Bid.EstimatedShipping);
+            Assert.Equal(200, (await projects.WithdrawBidAsync(shop, seeded.ProjectId, part.Bid.Id, CancellationToken.None)).StatusCode);
+
+            var rejected = await projects.SubmitBidAsync(other, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "part",
+                PartId = seeded.PartA2,
+                Amount = 10m,
+                EstimatedShipping = -1m,
+                LeadDays = 2
+            }, CancellationToken.None);
+            Assert.Equal(400, rejected.StatusCode);
+
+            var lot = await projects.SubmitBidAsync(shop, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "lot",
+                LotId = seeded.LotA,
+                PartIds = [seeded.PartA1, seeded.PartA2],
+                Amount = 80m,
+                EstimatedShipping = 15m,
+                LeadDays = 8
+            }, CancellationToken.None);
+            var package = await projects.SubmitBidAsync(other, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "package",
+                PackageId = seeded.PackageId,
+                Amount = 200m,
+                EstimatedShipping = 20m,
+                LeadDays = 14
+            }, CancellationToken.None);
+            Assert.Equal(15m, lot.Bid!.EstimatedShipping);
+            Assert.Equal(80m, lot.Bid.Amount);
+            Assert.Equal(20m, package.Bid!.EstimatedShipping);
+            Assert.Equal(200m, package.Bid.Amount);
+
+            var lotB = await projects.SubmitBidAsync(other, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "lot",
+                LotId = seeded.LotB,
+                PartIds = [seeded.PartB],
+                Amount = 45m,
+                LeadDays = 6
+            }, CancellationToken.None);
+
+            var comparison = await projects.CompareAsync(owner, seeded.ProjectId, null, null, CancellationToken.None);
+            Assert.Equal(80m, comparison.Comparison!.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.Amount);
+            Assert.Equal(15m, comparison.Comparison.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.EstimatedShipping);
+            Assert.Equal(95m, comparison.Comparison.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.EstimatedAllIn);
+            Assert.Equal(125m, comparison.Comparison.Split.Amount);
+            Assert.Null(comparison.Comparison.Split.EstimatedShipping);
+            Assert.Null(comparison.Comparison.Split.EstimatedAllIn);
+            Assert.Equal(8, comparison.Comparison.Split.LeadDays);
+            Assert.Equal(200m, comparison.Comparison.BestPackage!.Amount);
+            Assert.Equal(20m, comparison.Comparison.BestPackage.EstimatedShipping);
+            Assert.Equal(220m, comparison.Comparison.BestPackage.EstimatedAllIn);
+            Assert.Equal("split", comparison.Comparison.LowerOption);
+
+            await projects.AwardAsync(seeded.ProjectId, lot.Bid.Id, owner, false, owner, CancellationToken.None);
+            await projects.AwardAsync(seeded.ProjectId, lotB.Bid!.Id, owner, false, owner, CancellationToken.None);
+            var json = JsonSerializer.Serialize(comparison.Comparison);
+            Assert.Contains("estimatedShipping", json);
+            Assert.Contains("estimatedAllIn", json);
+            Assert.Contains(ProjectShippingEstimate.AllInLabel, json);
+            Assert.Empty(BuyerProjectJson.FindForbidden(JsonDocument.Parse(json).RootElement));
+
+            var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true });
+            var created = await orders.CreateAsync(owner, seeded.ProjectId, CancellationToken.None);
+            Assert.Equal(125m, created.Order!.Total);
+            Assert.Null(created.Order.EstimatedAllIn);
+            Assert.Equal(15m, created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).EstimatedShipping);
+            Assert.Null(created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).EstimatedShipping);
+            var charged = await orders.ChargeAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
+            Assert.Equal(125m, charged.Order!.Total);
+            Assert.Equal("notCharged", charged.Order.ChargeStatus);
         }
 
         [Fact]

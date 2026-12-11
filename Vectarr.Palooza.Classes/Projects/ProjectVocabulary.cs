@@ -44,6 +44,39 @@ namespace Vectarr.Palooza.Classes.Projects
         }
     }
 
+    /// <summary>
+    /// Vendor shipping is a separate estimate. It is never folded into the price
+    /// and never added to a charged total. A missing estimate stays null rather than becoming zero.
+    /// </summary>
+    public static class ProjectShippingEstimate
+    {
+        public const string AllInLabel =
+            "Estimate only. estimatedShipping is not part of the price and is not added to the charged total.";
+
+        public static decimal? AllIn(decimal price, decimal? estimatedShipping)
+        {
+            return estimatedShipping.HasValue ? price + estimatedShipping.Value : null;
+        }
+
+        public static decimal? Sum(IEnumerable<decimal?> values)
+        {
+            decimal total = 0;
+            var any = false;
+            foreach (var value in values)
+            {
+                if (!value.HasValue)
+                {
+                    return null;
+                }
+
+                any = true;
+                total += value.Value;
+            }
+
+            return any ? total : null;
+        }
+    }
+
     /// <summary>Project orders are a separate path. The flag defaults off and the charge step does not call a provider.</summary>
     public sealed class ProjectOrderOptions
     {

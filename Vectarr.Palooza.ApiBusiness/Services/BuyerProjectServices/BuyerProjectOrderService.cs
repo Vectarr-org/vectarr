@@ -82,6 +82,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 ChargeStatus = ProjectOrderCharge.NotCharged,
                 ChargeMessage = ProjectOrderCharge.NotChargedMessage,
                 Currency = project.Currency,
+                // Price only. EstimatedShipping is stored on each line and is not part of this total.
                 Total = awarded.Sum(row => row.Amount)
             };
             foreach (var bid in awarded.OrderBy(row => ScopeRank(row.Scope)).ThenBy(row => row.PublicId))
@@ -97,6 +98,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                     SupplierCity = shop?.Address?.City,
                     SupplierState = shop?.Address?.State,
                     Amount = bid.Amount,
+                    EstimatedShipping = bid.EstimatedShipping,
                     LeadDays = bid.LeadDays
                 };
                 foreach (var covered in bid.CoveredParts.Where(row => partById.ContainsKey(row.BidLotPartId)))
@@ -149,6 +151,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
         private static BuyerProjectOrderModel Map(BuyerProjectOrder order, bool replayed)
         {
+            var shipping = ProjectShippingEstimate.Sum(order.Lines.Select(row => row.EstimatedShipping));
             return new BuyerProjectOrderModel
             {
                 Id = order.PublicId,
@@ -157,6 +160,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 ChargeMessage = order.ChargeMessage,
                 Currency = order.Currency,
                 Total = order.Total,
+                EstimatedShipping = shipping,
+                EstimatedAllIn = ProjectShippingEstimate.AllIn(order.Total, shipping),
+                EstimatedAllInLabel = ProjectShippingEstimate.AllInLabel,
                 Replayed = replayed,
                 CreatedAt = order.CreatedDate.Kind == DateTimeKind.Utc ? order.CreatedDate : DateTime.SpecifyKind(order.CreatedDate, DateTimeKind.Utc),
                 Lines = order.Lines
@@ -174,6 +180,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                             State = row.SupplierState
                         },
                         Amount = row.Amount,
+                        EstimatedShipping = row.EstimatedShipping,
                         LeadDays = row.LeadDays,
                         Parts = row.Parts
                             .OrderBy(part => part.PartNumber)

@@ -93,6 +93,7 @@
                       "supplierLabel": "Supplier A",
                       "awardedSupplier": null,
                       "amount": 80.0,
+                      "estimatedShipping": 15.0,
                       "currency": "usd",
                       "leadDays": 9,
                       "notes": "CNC only",
@@ -182,8 +183,9 @@
                 "example": {
                   "currency": "usd",
                   "lowerOption": "package",
-                  "split": { "amount": 140.0, "leadDays": 21, "coversAllParts": true, "supplierLabels": ["Supplier A", "Supplier B"], "uncoveredParts": [] },
-                  "bestPackage": { "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "supplierLabel": "Supplier B", "amount": 120.0, "leadDays": 14 },
+                  "estimatedAllInLabel": "Estimate only. estimatedShipping is not part of the price and is not added to the charged total.",
+                  "split": { "amount": 140.0, "estimatedShipping": 25.0, "estimatedAllIn": 165.0, "leadDays": 21, "coversAllParts": true, "supplierLabels": ["Supplier A", "Supplier B"], "uncoveredParts": [] },
+                  "bestPackage": { "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "supplierLabel": "Supplier B", "amount": 120.0, "estimatedShipping": 10.0, "estimatedAllIn": 130.0, "leadDays": 14 },
                   "lots": [],
                   "packages": [],
                   "excludedBids": []
@@ -339,7 +341,7 @@
             "application/json": {
               "examples": {
                 "part": { "value": { "scope": "part", "partId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "amount": 18.0, "currency": "usd", "leadDays": 4, "notes": "As drawn" } },
-                "lot": { "value": { "scope": "lot", "lotId": "0c5d1a2e-1111-4222-8333-444455556666", "partIds": ["8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31"], "amount": 80.0, "leadDays": 9 } },
+                "lot": { "value": { "scope": "lot", "lotId": "0c5d1a2e-1111-4222-8333-444455556666", "partIds": ["8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31"], "amount": 80.0, "estimatedShipping": 15.0, "leadDays": 9 } },
                 "package": { "value": { "scope": "package", "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "amount": 90.0, "leadDays": 12, "lotBreakdown": [{ "lotId": "0c5d1a2e-1111-4222-8333-444455556666", "amount": 90.0 }] } }
               }
             }
