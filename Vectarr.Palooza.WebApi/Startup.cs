@@ -182,6 +182,7 @@ services.AddScoped<IWebhookDns, DnsWebhookResolver>();
             services.AddScoped<BidReceivedMailer>();
             services.AddHostedService<BidNotificationWorker>();
             services.Configure<ProjectOrderOptions>(Configuration.GetSection(ProjectOrderOptions.SectionName));
+            services.AddScoped(sp => sp.GetRequiredService<IOptions<ProjectOrderOptions>>().Value);
             services.AddScoped<BuyerProjectService>();
             services.AddScoped(sp => new BuyerProjectOrderService(
                 sp.GetRequiredService<VectarrPostgresDBContext>(),

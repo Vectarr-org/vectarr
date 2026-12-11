@@ -73,6 +73,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedAllIn { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
         public string? Notes { get; set; }
         public List<string> CoveredPartIds { get; set; } = [];
         public List<ComparisonPartRef> UncoveredParts { get; set; } = [];
@@ -90,6 +95,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
         public List<string> CoveredPartIds { get; set; } = [];
         public List<ComparisonPartRef> UncoveredParts { get; set; } = [];
     }
@@ -111,6 +121,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
         public int? LeadDays { get; set; }
+        public int? LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
         public bool CoversAllParts { get; set; }
         public List<string> SupplierLabels { get; set; } = [];
         public List<ComparisonPartRef> UncoveredParts { get; set; } = [];
@@ -126,6 +141,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedAllIn { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
         public string? Notes { get; set; }
         public bool CoversCurrentPackage { get; set; }
         public List<string> CoveredPartIds { get; set; } = [];
@@ -141,6 +161,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
     }
 
     public sealed class PackageComparison
@@ -163,6 +188,11 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
         public int LeadDays { get; set; }
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
     }
 
     public sealed class ExcludedBid

@@ -85,6 +85,10 @@ or `{ "partIds": ["..."], "targetLotId": "..." }`. Send one of `targetLotId` or 
 
 `kind` is `set`. `DELETE /api/projects/{id}/packages/{packageId}` removes a set that has no live bid. The whole package is removed by setting `offerWholePackage` to false.
 
+## Feature flag without calling orders
+
+`GET /api/projects/features` is anonymous and returns `{ "projectOrdersEnabled": false }`. The same boolean is on the project read as `projectOrdersEnabled`. Do not call the order routes to discover the flag.
+
 ## Publish
 
 Shops cannot see a project until a Vectarr admin publishes it.
@@ -93,7 +97,7 @@ Shops cannot see a project until a Vectarr admin publishes it.
 
 ## Shop bids
 
-`GET /api/shop/projects` lists published projects. The card has no `clientReference`, no buyer email, and no postal code. City, state, and country are included. Street is not stored on the lot.
+`GET /api/shop/projects` lists published projects. Each card includes `shipToCity`, `shipToState`, and `shipToCountry` from the first lot that has them. It has no `clientReference`, no buyer email, no street, and no postal code.
 
 `POST /api/shop/projects/{id}/bids`
 
@@ -199,6 +203,10 @@ Feature flag: `ProjectOrders:Enabled` in appsettings. Default **false**. The sec
 
 While the flag is off, `POST /api/projects/{id}/orders` and `POST /api/projects/{id}/orders/{orderId}/charge` return 404 `{ "message": "Project orders are not enabled." }` and write nothing.
 
+`GET /api/projects/{id}/orders` and `GET /api/projects/{id}/orders/{orderId}` return that order. They are 404 while the flag is off.
+
+Shop bid and award events go out on the existing buyer webhook dispatcher as `project.bid_received` and `project.awarded`. The bid event has the supplier label, price, `estimatedShipping`, and `leadTimeDays`. It does not include the shop name. The award event adds name, city, and state.
+
 While it is on, create builds one order from the awarded bids. Each line is one awarded bid: the bid price, `estimatedShipping` when the shop sent one, the parts that bid covers, and the supplier label plus name, city, and state. `total` is the sum of the prices only. `estimatedShipping` and `estimatedAllIn` on the order are display fields. They are null when any line has no shipping estimate. No markup is added, and shipping is not charged. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409.
 
 `charge` sets `chargeStatus` to `notCharged` and does not call a payment provider. `chargeMessage` says nothing was charged. This path does not use instant-quote checkout.
@@ -228,6 +236,6 @@ While it is on, create builds one order from the awarded bids. Each line is one 
 
 ## Deploy
 
-Apply EF Core migrations `AddBuyerProjects` and `AddBuyerProjectEstimatedShipping` on deploy. They were not applied here.
+Apply EF Core migration `AddBuyerProjects` on deploy. It includes nullable `estimatedShipping` and was not applied here. It sits after the bid-lot migrations on PR #6.
 
 Rebase note: this migration edits `VectarrPostgresDBContextModelSnapshot`. If bid-lot work adds another migration first, regenerate this one after the rebase. New types are in their own files. `BidLot`, `BidLotPart`, `BidLotService`, and the bid-lot controllers were not edited.

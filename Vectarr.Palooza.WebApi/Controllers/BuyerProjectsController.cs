@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices;
 using Vectarr.Palooza.Classes.BidLots;
 using Vectarr.Palooza.Classes.Projects;
@@ -22,16 +23,19 @@ namespace Vectarr.Palooza.WebApi.Controllers
         private readonly BuyerProjectService _projects;
         private readonly BuyerProjectOrderService _orders;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ProjectOrderOptions _orderOptions;
 
         public BuyerProjectsController(
             BuyerProjectService projects,
             BuyerProjectOrderService orders,
             IUnitOfWork unitOfWork,
-            IHttpContextAccessor httpContextAccessor)
+            IHttpContextAccessor httpContextAccessor,
+            IOptions<ProjectOrderOptions> orderOptions)
         {
             _projects = projects;
             _orders = orders;
             _unitOfWork = unitOfWork;
+            _orderOptions = orderOptions.Value;
             if (httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true
                 && httpContextAccessor.HttpContext.User.FindFirst("auth_method")?.Value != "api_key")
             {
@@ -53,6 +57,14 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             return BuyerProjectResponses.From(Response, await _projects.CreateAsync(owner.IdentityId, request, cancellationToken));
+        }
+
+        /// <summary>Read-only flag. Does not create or read an order.</summary>
+        [HttpGet("features")]
+        [AllowAnonymous]
+        public IActionResult Features()
+        {
+            return Ok(new BuyerProjectFeaturesModel { ProjectOrdersEnabled = _orderOptions.Enabled });
         }
 
         [HttpGet]
@@ -209,6 +221,31 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             return BuyerProjectResponses.From(Response, await _projects.SetProgressAsync(id, partId, request.Status, owner.IdentityId, null, false, cancellationToken));
+        }
+
+        /// <summary>Feature-flagged. Does not charge a card. 404 while ProjectOrders:Enabled is false.</summary>
+        [HttpGet("{id:guid}/orders")]
+        public async Task<IActionResult> GetOrder(Guid id, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            return BuyerProjectResponses.FromOrder(await _orders.GetAsync(owner.IdentityId, id, null, cancellationToken));
+        }
+
+        [HttpGet("{id:guid}/orders/{orderId:guid}")]
+        public async Task<IActionResult> GetOrderById(Guid id, Guid orderId, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            return BuyerProjectResponses.FromOrder(await _orders.GetAsync(owner.IdentityId, id, orderId, cancellationToken));
         }
 
         /// <summary>Feature-flagged. Does not charge a card.</summary>

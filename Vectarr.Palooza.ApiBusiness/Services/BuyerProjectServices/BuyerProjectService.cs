@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
+using Vectarr.Palooza.ApiBusiness.Services.BidLotServices;
 using Vectarr.Palooza.Classes.BidLots;
 using Vectarr.Palooza.Classes.Projects;
 using Vectarr.Palooza.Context;
@@ -27,10 +28,19 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
     {
         private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         private readonly VectarrPostgresDBContext _db;
+        private readonly IBidLotNotifier? _notifier;
+        private readonly bool _ordersEnabled;
 
-        public BuyerProjectService(VectarrPostgresDBContext db)
+        public BuyerProjectService(VectarrPostgresDBContext db, IBidLotNotifier? notifier = null, ProjectOrderOptions? orders = null)
         {
             _db = db;
+            _notifier = notifier;
+            _ordersEnabled = orders?.Enabled == true;
+        }
+
+        public BuyerProjectFeaturesModel Features()
+        {
+            return new BuyerProjectFeaturesModel { ProjectOrdersEnabled = _ordersEnabled };
         }
 
         public async Task<BuyerProjectResult> CreateAsync(int ownerIdentityId, BuyerProjectCreateRequest request, CancellationToken cancellationToken)
@@ -571,7 +581,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "estimatedShipping must be a non-negative amount in cents, or omitted.");
             }
 
-            if (request.LeadDays == null || request.LeadDays < 0 || request.LeadDays > 3650)
+            var leadDays = request.LeadTimeDays ?? request.LeadDays;
+            if (leadDays == null || leadDays < 0 || leadDays > 3650)
             {
                 return Problem(400, "Lead days must be from 0 to 3650.");
             }
@@ -595,7 +606,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 Amount = request.Amount.Value,
                 EstimatedShipping = request.EstimatedShipping,
                 Currency = currency,
-                LeadDays = request.LeadDays.Value,
+                LeadDays = leadDays.Value,
                 Notes = Clean(request.Notes, 4000),
                 Status = BuyerProjectBidStatuses.Submitted,
                 SubmittedAt = DateTime.UtcNow
@@ -719,6 +730,18 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             await _db.SaveChangesAsync(cancellationToken);
             graph = await LoadAsync(projectId, cancellationToken);
             var saved = graph!.Bids.Single(row => row.PublicId == bid.PublicId);
+            await NotifyAsync(graph.Project.OwnerIdentityId, "project.bid_received", new
+            {
+                projectId = graph.Project.PublicId,
+                bidId = saved.PublicId,
+                scope = saved.Scope,
+                amount = saved.Amount,
+                currency = saved.Currency,
+                leadTimeDays = saved.LeadDays,
+                leadDays = saved.LeadDays,
+                estimatedShipping = saved.EstimatedShipping,
+                supplierLabel = ProjectSupplierLabels.For(saved.WorkshopId, WorkshopIds(graph))
+            }, cancellationToken);
             return new BuyerProjectResult
             {
                 StatusCode = 201,
@@ -808,8 +831,26 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
             Record(graph);
             await _db.SaveChangesAsync(cancellationToken);
+            var awardedBidId = bid.PublicId;
             graph = await LoadAsync(projectId, cancellationToken);
-            return Detail(graph!, onBehalfOfBuyer ? Audience.Admin : Audience.Buyer, null);
+            var awardedBid = graph!.Bids.Single(row => row.PublicId == awardedBidId);
+            graph.Shops.TryGetValue(awardedBid.WorkshopId, out var awardedShop);
+            await NotifyAsync(graph.Project.OwnerIdentityId, "project.awarded", new
+            {
+                projectId = graph.Project.PublicId,
+                bidId = awardedBid.PublicId,
+                scope = awardedBid.Scope,
+                amount = awardedBid.Amount,
+                currency = awardedBid.Currency,
+                leadTimeDays = awardedBid.LeadDays,
+                leadDays = awardedBid.LeadDays,
+                estimatedShipping = awardedBid.EstimatedShipping,
+                supplierLabel = ProjectSupplierLabels.For(awardedBid.WorkshopId, WorkshopIds(graph)),
+                supplierName = awardedShop?.Name,
+                city = awardedShop?.City,
+                state = awardedShop?.State
+            }, cancellationToken);
+            return Detail(graph, onBehalfOfBuyer ? Audience.Admin : Audience.Buyer, null);
         }
 
         public async Task<BuyerProjectResult> SetQuestionsAsync(Guid projectId, Guid partId, bool open, int? ownerIdentityId, bool admin, CancellationToken cancellationToken)
@@ -957,9 +998,21 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             return null;
         }
 
-        private static BuyerProjectResult Detail(Graph graph, Audience audience, int? workshopId)
+        private BuyerProjectResult Detail(Graph graph, Audience audience, int? workshopId)
         {
-            return new BuyerProjectResult { Project = Map(graph, audience, workshopId), ETag = Etag(graph) };
+            var project = Map(graph, audience, workshopId);
+            project.ProjectOrdersEnabled = _ordersEnabled;
+            return new BuyerProjectResult { Project = project, ETag = Etag(graph) };
+        }
+
+        private async Task NotifyAsync(int ownerIdentityId, string eventType, object data, CancellationToken cancellationToken)
+        {
+            if (_notifier == null)
+            {
+                return;
+            }
+
+            await _notifier.PublishAsync(ownerIdentityId, eventType, data, cancellationToken);
         }
 
         private async Task<string?> SetWholePackageAsync(Graph graph, bool offer, CancellationToken cancellationToken)
@@ -1475,7 +1528,14 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
         private async Task<BuyerProjectSummary> SummaryAsync(BuyerProject project, bool includeClientReference, CancellationToken cancellationToken)
         {
-            var lotIds = await _db.BuyerProjectLots.Where(row => row.BuyerProjectId == project.Id && !row.IsRemoved).Select(row => row.BidLotId).ToListAsync(cancellationToken);
+            var memberships = await _db.BuyerProjectLots
+                .Include(row => row.BidLot)
+                .Where(row => row.BuyerProjectId == project.Id && !row.IsRemoved)
+                .OrderBy(row => row.SortOrder)
+                .ToListAsync(cancellationToken);
+            var ship = memberships.Select(row => row.BidLot).FirstOrDefault(lot =>
+                lot != null && (!string.IsNullOrWhiteSpace(lot.City) || !string.IsNullOrWhiteSpace(lot.State) || !string.IsNullOrWhiteSpace(lot.Country)));
+            var lotIds = memberships.Select(row => row.BidLotId).ToList();
             var partCount = await _db.BidLotParts.CountAsync(part => lotIds.Contains(part.BidLotId) && !part.IsRemoved, cancellationToken);
             var bidCount = await _db.BuyerProjectBids.CountAsync(bid => bid.BuyerProjectId == project.Id && !bid.IsRemoved && bid.Status != BuyerProjectBidStatuses.Withdrawn, cancellationToken);
             return new BuyerProjectSummary
@@ -1489,6 +1549,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 AllowSplitBidding = project.AllowSplitBidding,
                 OfferWholePackage = project.OfferWholePackage,
                 PublishedAt = project.PublishedAt,
+                ShipToCity = ship?.City,
+                ShipToState = ship?.State,
+                ShipToCountry = ship?.Country,
                 LotCount = lotIds.Count,
                 PartCount = partCount,
                 BidCount = bidCount,

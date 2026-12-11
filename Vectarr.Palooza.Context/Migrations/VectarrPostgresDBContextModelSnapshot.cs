@@ -1210,6 +1210,681 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.ToTable("Identity.BuyerApiKeys");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProject", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllowSplitBidding")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ClientReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("OfferWholePackage")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("OwnerIdentityId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReferenceNumber")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("ReferenceNumber")
+                        .IsUnique();
+
+                    b.HasIndex("OwnerIdentityId", "ClientReference")
+                        .IsUnique()
+                        .HasFilter("\"ClientReference\" IS NOT NULL AND \"IsRemoved\" = false");
+
+                    b.ToTable("Quote.BuyerProjects");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectAward", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AwardedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("AwardedByIdentityId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectBidId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("OnBehalfOfBuyer")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerProjectBidId")
+                        .IsUnique();
+
+                    b.HasIndex("BuyerProjectId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectAwards");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBid", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int?>("BidLotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("BuyerProjectPackageId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<decimal?>("EstimatedShipping")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LeadDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("WorkshopId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotId");
+
+                    b.HasIndex("BuyerProjectPackageId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkshopId");
+
+                    b.HasIndex("BuyerProjectId", "Status");
+
+                    b.ToTable("Quote.BuyerProjectBids");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBidLotAmount", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<int>("BidLotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectBidId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotId");
+
+                    b.HasIndex("BuyerProjectBidId", "BidLotId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectBidLotAmounts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBidPart", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BidLotPartId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectBidId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotPartId");
+
+                    b.HasIndex("BuyerProjectBidId", "BidLotPartId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectBidParts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BidLotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("SplitBidding")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotId")
+                        .IsUnique()
+                        .HasFilter("\"IsRemoved\" = false");
+
+                    b.HasIndex("BuyerProjectId");
+
+                    b.ToTable("Quote.BuyerProjectLots");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ChargeMessage")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ChargeStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerProjectId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectOrders");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrderLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<Guid>("BidPublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("BuyerProjectBidId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectOrderId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("EstimatedShipping")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LeadDays")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SupplierCity")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("SupplierLabel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SupplierName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SupplierState")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerProjectOrderId");
+
+                    b.ToTable("Quote.BuyerProjectOrderLines");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrderLinePart", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BuyerProjectOrderLineId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PartNumber")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid>("PartPublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerProjectOrderLineId");
+
+                    b.ToTable("Quote.BuyerProjectOrderLineParts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPackage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerProjectId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectPackages");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPackageLot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BidLotId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectPackageId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotId");
+
+                    b.HasIndex("BuyerProjectPackageId", "BidLotId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.BuyerProjectPackageLots");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPartEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("BidLotPartId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotPartId");
+
+                    b.HasIndex("BuyerProjectId", "BidLotPartId", "At");
+
+                    b.ToTable("Quote.BuyerProjectPartEvents");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPartState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BidLotPartId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerProjectId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CustomerStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProgressStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("QuestionsOpen")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BidLotPartId")
+                        .IsUnique()
+                        .HasFilter("\"IsRemoved\" = false");
+
+                    b.HasIndex("BuyerProjectId");
+
+                    b.ToTable("Quote.BuyerProjectPartStates");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhook", b =>
                 {
                     b.Property<int>("Id")
@@ -2950,6 +3625,227 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProject", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.Identity", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerIdentityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectAward", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectBid", "Bid")
+                        .WithMany()
+                        .HasForeignKey("BuyerProjectBidId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("Awards")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Bid");
+
+                    b.Navigation("BuyerProject");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBid", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLot", "BidLot")
+                        .WithMany()
+                        .HasForeignKey("BidLotId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("Bids")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectPackage", "Package")
+                        .WithMany()
+                        .HasForeignKey("BuyerProjectPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Vectarr.Palooza.Model.Workshop", "Workshop")
+                        .WithMany()
+                        .HasForeignKey("WorkshopId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("BidLot");
+
+                    b.Navigation("BuyerProject");
+
+                    b.Navigation("Package");
+
+                    b.Navigation("Workshop");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBidLotAmount", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLot", "BidLot")
+                        .WithMany()
+                        .HasForeignKey("BidLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectBid", "Bid")
+                        .WithMany("LotAmounts")
+                        .HasForeignKey("BuyerProjectBidId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Bid");
+
+                    b.Navigation("BidLot");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBidPart", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPart", "BidLotPart")
+                        .WithMany()
+                        .HasForeignKey("BidLotPartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectBid", "Bid")
+                        .WithMany("CoveredParts")
+                        .HasForeignKey("BuyerProjectBidId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Bid");
+
+                    b.Navigation("BidLotPart");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectLot", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLot", "BidLot")
+                        .WithMany()
+                        .HasForeignKey("BidLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("Lots")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BidLot");
+
+                    b.Navigation("BuyerProject");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrder", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("Orders")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BuyerProject");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrderLine", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectOrder", "Order")
+                        .WithMany("Lines")
+                        .HasForeignKey("BuyerProjectOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrderLinePart", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectOrderLine", "Line")
+                        .WithMany("Parts")
+                        .HasForeignKey("BuyerProjectOrderLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Line");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPackage", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("Packages")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BuyerProject");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPackageLot", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLot", "BidLot")
+                        .WithMany()
+                        .HasForeignKey("BidLotId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProjectPackage", "Package")
+                        .WithMany("PackageLots")
+                        .HasForeignKey("BuyerProjectPackageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BidLot");
+
+                    b.Navigation("Package");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPartEvent", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPart", "BidLotPart")
+                        .WithMany()
+                        .HasForeignKey("BidLotPartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("PartEvents")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BidLotPart");
+
+                    b.Navigation("BuyerProject");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPartState", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BidLotPart", "BidLotPart")
+                        .WithMany()
+                        .HasForeignKey("BidLotPartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Vectarr.Palooza.Model.BuyerProject", "BuyerProject")
+                        .WithMany("PartStates")
+                        .HasForeignKey("BuyerProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BidLotPart");
+
+                    b.Navigation("BuyerProject");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhookDelivery", b =>
                 {
                     b.HasOne("Vectarr.Palooza.Model.BuyerWebhook", "Webhook")
@@ -3391,6 +4287,45 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("Keywords");
 
                     b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProject", b =>
+                {
+                    b.Navigation("Awards");
+
+                    b.Navigation("Bids");
+
+                    b.Navigation("Lots");
+
+                    b.Navigation("Orders");
+
+                    b.Navigation("Packages");
+
+                    b.Navigation("PartEvents");
+
+                    b.Navigation("PartStates");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectBid", b =>
+                {
+                    b.Navigation("CoveredParts");
+
+                    b.Navigation("LotAmounts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrder", b =>
+                {
+                    b.Navigation("Lines");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectOrderLine", b =>
+                {
+                    b.Navigation("Parts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerProjectPackage", b =>
+                {
+                    b.Navigation("PackageLots");
                 });
 
             modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhook", b =>

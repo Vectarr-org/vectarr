@@ -13,6 +13,20 @@
     { "name": "Orders" }
   ],
   "paths": {
+    "/api/projects/features": {
+      "get": {
+        "tags": ["Projects"],
+        "operationId": "getBuyerProjectFeatures",
+        "summary": "Whether project orders are enabled. Does not read or create an order.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "projectOrdersEnabled is the ProjectOrders:Enabled flag.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuyerProjectFeatures" } } }
+          }
+        }
+      }
+    },
     "/api/projects": {
       "post": {
         "tags": ["Projects"],
@@ -284,6 +298,16 @@
       }
     },
     "/api/projects/{id}/orders": {
+      "get": {
+        "tags": ["Orders"],
+        "operationId": "getBuyerProjectOrder",
+        "summary": "The existing project order. 404 while ProjectOrders:Enabled is false, or when no order exists.",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "The order. total is the sum of prices. estimatedShipping is not included in total.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuyerProjectOrder" } } } },
+          "404": { "description": "Flag off, no order, or not this buyer's project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiMessage" } } } }
+        }
+      },
       "post": {
         "tags": ["Orders"],
         "operationId": "createBuyerProjectOrder",
@@ -404,6 +428,177 @@
     "parameters": {
       "Id": { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
       "IfNoneMatch": { "name": "If-None-Match", "in": "header", "required": false, "schema": { "type": "string" } }
+    },
+    "schemas": {
+      "ApiMessage": { "type": "object", "required": ["message"], "properties": { "message": { "type": "string" } } },
+      "BuyerProjectFeatures": { "type": "object", "required": ["projectOrdersEnabled"], "properties": { "projectOrdersEnabled": { "type": "boolean", "description": "True only when ProjectOrders:Enabled is on. Never inferred by calling the order route." } } },
+      "ShipToPublic": { "type": "object", "properties": { "city": { "type": "string", "nullable": true }, "state": { "type": "string", "nullable": true }, "country": { "type": "string", "nullable": true } }, "description": "City, state, and country only. Street and postal code are not on this object." },
+      "AwardedSupplier": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "city": { "type": "string", "nullable": true }, "state": { "type": "string", "nullable": true } }, "description": "Present after award. No phone, email, street, or postal code." },
+      "StatusCount": { "type": "object", "required": ["status", "count"], "properties": { "status": { "$ref": "#/components/schemas/CustomerStatus" }, "count": { "type": "integer" } } },
+      "CustomerStatus": { "type": "string", "enum": ["draft", "posted", "questionsOpen", "bidsIn", "awarded", "inProduction", "shipped", "delivered"] },
+      "TimelineEntry": { "type": "object", "required": ["status", "at"], "properties": { "status": { "$ref": "#/components/schemas/CustomerStatus" }, "at": { "type": "string", "format": "date-time" } } },
+      "BuyerProjectPart": {
+        "type": "object",
+        "required": ["id", "lotId", "partNumber", "quantity", "status", "questionsOpen", "timeline"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "lotId": { "type": "string", "format": "uuid" },
+          "partNumber": { "type": "string" },
+          "partName": { "type": "string", "nullable": true },
+          "description": { "type": "string", "nullable": true },
+          "quantity": { "type": "integer" },
+          "material": { "type": "string", "nullable": true },
+          "process": { "type": "string", "nullable": true },
+          "status": { "$ref": "#/components/schemas/CustomerStatus" },
+          "questionsOpen": { "type": "boolean" },
+          "progressStatus": { "type": "string", "nullable": true },
+          "shipTo": { "$ref": "#/components/schemas/ShipToPublic" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "timeline": { "type": "array", "items": { "$ref": "#/components/schemas/TimelineEntry" } }
+        }
+      },
+      "BuyerProjectLot": {
+        "type": "object",
+        "required": ["id", "name", "splitBidding", "status", "parts"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "process": { "type": "string", "nullable": true },
+          "kind": { "type": "string", "nullable": true },
+          "bidLotStatus": { "type": "string" },
+          "splitBidding": { "type": "boolean" },
+          "status": { "$ref": "#/components/schemas/CustomerStatus" },
+          "statusCounts": { "type": "array", "items": { "$ref": "#/components/schemas/StatusCount" } },
+          "shipTo": { "allOf": [{ "$ref": "#/components/schemas/ShipToPublic" }], "description": "The owning buyer also receives postalCode on the lot ship-to. Shop responses omit it." },
+          "sortOrder": { "type": "integer" },
+          "parts": { "type": "array", "items": { "$ref": "#/components/schemas/BuyerProjectPart" } }
+        }
+      },
+      "LotAmount": { "type": "object", "required": ["lotId", "amount"], "properties": { "lotId": { "type": "string", "format": "uuid" }, "amount": { "type": "number", "description": "Price for this lot. Not shipping." } } },
+      "ProjectBid": {
+        "type": "object",
+        "required": ["id", "scope", "status", "supplierLabel", "amount", "currency", "leadDays", "leadTimeDays", "coveredPartIds"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "scope": { "type": "string", "enum": ["part", "lot", "package"] },
+          "lotId": { "type": "string", "format": "uuid", "nullable": true },
+          "packageId": { "type": "string", "format": "uuid", "nullable": true },
+          "status": { "type": "string", "enum": ["submitted", "withdrawn", "awarded", "closed"] },
+          "supplierLabel": { "type": "string", "description": "Supplier A, Supplier B, or You on a shop's own bid." },
+          "awardedSupplier": { "allOf": [{ "$ref": "#/components/schemas/AwardedSupplier" }], "nullable": true },
+          "amount": { "type": "number", "description": "Price only. estimatedShipping is not included." },
+          "estimatedShipping": { "type": "number", "nullable": true, "description": "Shop shipping estimate. Display only. Null when omitted. Never added to amount or charged totals." },
+          "currency": { "type": "string" },
+          "leadDays": { "type": "integer" },
+          "leadTimeDays": { "type": "integer", "description": "Same value as leadDays." },
+          "notes": { "type": "string", "nullable": true },
+          "submittedAt": { "type": "string", "format": "date-time" },
+          "awardedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "coveredPartIds": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+          "lotBreakdown": { "type": "array", "items": { "$ref": "#/components/schemas/LotAmount" } }
+        }
+      },
+      "BuyerProjectPackage": { "type": "object", "required": ["id", "name", "kind", "lotIds"], "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["whole", "set"] }, "lotIds": { "type": "array", "items": { "type": "string", "format": "uuid" } } } },
+      "BuyerProjectDetail": {
+        "type": "object",
+        "required": ["id", "name", "currency", "status", "projectOrdersEnabled", "lots", "packages", "bids"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "referenceNumber": { "type": "string" },
+          "clientReference": { "type": "string", "nullable": true, "description": "Omitted for shops." },
+          "name": { "type": "string" },
+          "notes": { "type": "string", "nullable": true },
+          "currency": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/CustomerStatus" },
+          "statusCounts": { "type": "array", "items": { "$ref": "#/components/schemas/StatusCount" } },
+          "allowSplitBidding": { "type": "boolean" },
+          "offerWholePackage": { "type": "boolean" },
+          "projectOrdersEnabled": { "type": "boolean" },
+          "publishedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "lots": { "type": "array", "items": { "$ref": "#/components/schemas/BuyerProjectLot" } },
+          "packages": { "type": "array", "items": { "$ref": "#/components/schemas/BuyerProjectPackage" } },
+          "bids": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectBid" } }
+        }
+      },
+      "BuyerProjectSummary": {
+        "type": "object",
+        "required": ["id", "name", "status"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "referenceNumber": { "type": "string" },
+          "clientReference": { "type": "string", "nullable": true },
+          "name": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/CustomerStatus" },
+          "currency": { "type": "string" },
+          "allowSplitBidding": { "type": "boolean" },
+          "offerWholePackage": { "type": "boolean" },
+          "publishedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "shipToCity": { "type": "string", "nullable": true },
+          "shipToState": { "type": "string", "nullable": true },
+          "shipToCountry": { "type": "string", "nullable": true },
+          "lotCount": { "type": "integer" },
+          "partCount": { "type": "integer" },
+          "bidCount": { "type": "integer" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "description": "Shop list includes shipToCity, shipToState, and shipToCountry from the first lot that has them. Street and postal code are never included."
+      },
+      "BuyerProjectList": { "type": "object", "required": ["projects", "page", "pageSize"], "properties": { "projects": { "type": "array", "items": { "$ref": "#/components/schemas/BuyerProjectSummary" } }, "page": { "type": "integer" }, "pageSize": { "type": "integer" } } },
+      "PartStatus": { "type": "object", "required": ["id", "partNumber", "status", "timeline"], "properties": { "id": { "type": "string", "format": "uuid" }, "partNumber": { "type": "string" }, "status": { "$ref": "#/components/schemas/CustomerStatus" }, "questionsOpen": { "type": "boolean" }, "timeline": { "type": "array", "items": { "$ref": "#/components/schemas/TimelineEntry" } } } },
+      "LotStatus": { "type": "object", "required": ["id", "name", "status", "parts"], "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string" }, "status": { "$ref": "#/components/schemas/CustomerStatus" }, "statusCounts": { "type": "array", "items": { "$ref": "#/components/schemas/StatusCount" } }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/PartStatus" } } } },
+      "BuyerProjectStatus": { "type": "object", "required": ["id", "status", "lots"], "properties": { "id": { "type": "string", "format": "uuid" }, "status": { "$ref": "#/components/schemas/CustomerStatus" }, "statusCounts": { "type": "array", "items": { "$ref": "#/components/schemas/StatusCount" } }, "updatedAt": { "type": "string", "format": "date-time" }, "lots": { "type": "array", "items": { "$ref": "#/components/schemas/LotStatus" } } } },
+      "PartRef": { "type": "object", "required": ["id", "partNumber"], "properties": { "id": { "type": "string" }, "partNumber": { "type": "string" } } },
+      "SplitChoice": { "type": "object", "required": ["kind", "amount", "leadDays", "leadTimeDays"], "properties": { "kind": { "type": "string", "enum": ["lotBid", "partComposite"] }, "bidId": { "type": "string", "nullable": true }, "bidIds": { "type": "array", "items": { "type": "string" } }, "supplierLabels": { "type": "array", "items": { "type": "string" } }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer" }, "coveredPartIds": { "type": "array", "items": { "type": "string" } }, "uncoveredParts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } } } },
+      "ComparisonBid": { "type": "object", "required": ["id", "scope", "status", "amount", "leadDays", "leadTimeDays"], "properties": { "id": { "type": "string" }, "scope": { "type": "string" }, "status": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "currency": { "type": "string" }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer" }, "notes": { "type": "string", "nullable": true }, "coveredPartIds": { "type": "array", "items": { "type": "string" } }, "uncoveredParts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } }, "coverageComplete": { "type": "boolean" }, "lotBreakdown": { "type": "array", "items": { "$ref": "#/components/schemas/LotAmount" } } } },
+      "LotComparison": { "type": "object", "required": ["id", "name", "bids"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "splitBidding": { "type": "boolean" }, "excludedFromSplit": { "type": "boolean" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } }, "bids": { "type": "array", "items": { "$ref": "#/components/schemas/ComparisonBid" } }, "best": { "$ref": "#/components/schemas/SplitChoice" } } },
+      "SplitPlan": { "type": "object", "properties": { "amount": { "type": "number", "nullable": true, "description": "Sum of prices. Shipping is not included." }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "leadDays": { "type": "integer", "nullable": true }, "leadTimeDays": { "type": "integer", "nullable": true }, "coversAllParts": { "type": "boolean" }, "supplierLabels": { "type": "array", "items": { "type": "string" } }, "uncoveredParts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } } } },
+      "PackageBid": { "type": "object", "required": ["id", "status", "amount", "leadDays", "leadTimeDays"], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "currency": { "type": "string" }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer" }, "notes": { "type": "string", "nullable": true }, "coversCurrentPackage": { "type": "boolean" }, "coveredPartIds": { "type": "array", "items": { "type": "string" } }, "missingParts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } }, "lotBreakdown": { "type": "array", "items": { "$ref": "#/components/schemas/LotAmount" } } } },
+      "PackageChoice": { "type": "object", "required": ["bidId", "amount", "leadDays", "leadTimeDays"], "properties": { "bidId": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer" } } },
+      "PackageComparison": { "type": "object", "required": ["id", "name", "kind", "bids"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string" }, "lotIds": { "type": "array", "items": { "type": "string" } }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/PartRef" } }, "bids": { "type": "array", "items": { "$ref": "#/components/schemas/PackageBid" } }, "best": { "$ref": "#/components/schemas/PackageChoice" } } },
+      "BestPackage": { "type": "object", "required": ["packageId", "bidId", "amount", "leadDays", "leadTimeDays"], "properties": { "packageId": { "type": "string" }, "bidId": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "estimatedAllIn": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer" } } },
+      "ProjectComparison": {
+        "type": "object",
+        "required": ["currency", "rule", "estimatedAllInLabel", "split", "lowerOption"],
+        "properties": {
+          "currency": { "type": "string" },
+          "generatedAt": { "type": "string", "format": "date-time" },
+          "rule": { "type": "string" },
+          "estimatedAllInLabel": { "type": "string" },
+          "lots": { "type": "array", "items": { "$ref": "#/components/schemas/LotComparison" } },
+          "split": { "$ref": "#/components/schemas/SplitPlan" },
+          "packages": { "type": "array", "items": { "$ref": "#/components/schemas/PackageComparison" } },
+          "bestPackage": { "$ref": "#/components/schemas/BestPackage" },
+          "lowerOption": { "type": "string", "enum": ["split", "package", "tie", "neither"], "description": "Compares prices, not estimatedAllIn." },
+          "excludedBids": { "type": "array", "items": { "type": "object", "required": ["id", "reason"], "properties": { "id": { "type": "string" }, "reason": { "type": "string", "enum": ["currency", "inactive"] } } } }
+        }
+      },
+      "OrderPart": { "type": "object", "required": ["id", "partNumber", "quantity"], "properties": { "id": { "type": "string", "format": "uuid" }, "partNumber": { "type": "string" }, "quantity": { "type": "integer" } } },
+      "OrderLine": { "type": "object", "required": ["bidId", "scope", "amount", "leadDays", "parts"], "properties": { "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "supplierLabel": { "type": "string" }, "awardedSupplier": { "$ref": "#/components/schemas/AwardedSupplier" }, "amount": { "type": "number", "description": "Price only." }, "estimatedShipping": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/OrderPart" } } } },
+      "BuyerProjectOrder": {
+        "type": "object",
+        "required": ["id", "status", "chargeStatus", "currency", "total", "lines"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "enum": ["paymentPending"] },
+          "chargeStatus": { "type": "string", "enum": ["notCharged"] },
+          "chargeMessage": { "type": "string" },
+          "currency": { "type": "string" },
+          "total": { "type": "number", "description": "Sum of line prices. estimatedShipping is not included and nothing is charged." },
+          "estimatedShipping": { "type": "number", "nullable": true },
+          "estimatedAllIn": { "type": "number", "nullable": true },
+          "estimatedAllInLabel": { "type": "string" },
+          "replayed": { "type": "boolean" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/OrderLine" } }
+        }
+      },
+      "CreateProjectRequest": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "clientReference": { "type": "string" }, "notes": { "type": "string" }, "currency": { "type": "string" }, "allowSplitBidding": { "type": "boolean" }, "offerWholePackage": { "type": "boolean" }, "lotIds": { "type": "array", "items": { "type": "string", "format": "uuid" } } } },
+      "BidRequest": { "type": "object", "required": ["scope", "amount", "leadDays"], "properties": { "scope": { "type": "string", "enum": ["part", "lot", "package"] }, "partId": { "type": "string", "format": "uuid" }, "lotId": { "type": "string", "format": "uuid" }, "packageId": { "type": "string", "format": "uuid" }, "partIds": { "type": "array", "items": { "type": "string", "format": "uuid" } }, "amount": { "type": "number" }, "estimatedShipping": { "type": "number", "nullable": true }, "currency": { "type": "string" }, "leadDays": { "type": "integer" }, "leadTimeDays": { "type": "integer", "description": "Same as leadDays. Either field is accepted." }, "notes": { "type": "string" }, "lotBreakdown": { "type": "array", "items": { "$ref": "#/components/schemas/LotAmount" } } } },
+      "AwardRequest": { "type": "object", "required": ["bidId"], "properties": { "bidId": { "type": "string", "format": "uuid" } } },
+      "WebhookEvent": { "type": "object", "required": ["id", "type", "createdAt", "data"], "properties": { "id": { "type": "string" }, "type": { "type": "string", "enum": ["project.bid_received", "project.awarded"] }, "createdAt": { "type": "string", "format": "date-time" }, "data": { "type": "object", "properties": { "projectId": { "type": "string", "format": "uuid" }, "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "amount": { "type": "number" }, "currency": { "type": "string" }, "leadTimeDays": { "type": "integer" }, "leadDays": { "type": "integer" }, "estimatedShipping": { "type": "number", "nullable": true }, "supplierLabel": { "type": "string" }, "supplierName": { "type": "string", "nullable": true, "description": "Only on project.awarded." }, "city": { "type": "string", "nullable": true }, "state": { "type": "string", "nullable": true } } } } }
     }
   },
   "security": [{ "bearer": [] }, { "apiKey": [] }]

@@ -116,7 +116,13 @@ namespace Vectarr.Palooza.Tests
             Assert.Empty(BuyerProjectJson.FindForbidden(JsonDocument.Parse(json).RootElement));
             var buyer = await projects.GetAsync(owner, id, null, null, CancellationToken.None);
             Assert.Contains("78702", JsonSerializer.Serialize(buyer.Project));
-            Assert.Single((await projects.ListShopAsync(null, null, 1, 25, CancellationToken.None)).List!.Projects);
+            var listed = (await projects.ListShopAsync(null, null, 1, 25, CancellationToken.None)).List!.Projects.Single();
+            Assert.Equal("Austin", listed.ShipToCity);
+            Assert.Equal("TX", listed.ShipToState);
+            Assert.Equal("US", listed.ShipToCountry);
+            var listJson = JsonSerializer.Serialize(listed);
+            Assert.DoesNotContain("78702", listJson);
+            Assert.DoesNotContain("postalCode", listJson);
         }
 
         [Fact]
@@ -534,9 +540,70 @@ namespace Vectarr.Palooza.Tests
             Assert.Null(created.Order.EstimatedAllIn);
             Assert.Equal(15m, created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).EstimatedShipping);
             Assert.Null(created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).EstimatedShipping);
+            var loaded = await orders.GetAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
+            Assert.Equal(created.Order.Id, loaded.Order!.Id);
+            Assert.Equal(125m, loaded.Order.Total);
+            var stranger = await Identity(db, "buyer-b@example.com");
+            Assert.Equal(404, (await orders.GetAsync(stranger, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
+            var disabled = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = false });
+            Assert.Equal(404, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
+            Assert.Equal(ProjectOrderCharge.DisabledMessage, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).Message);
             var charged = await orders.ChargeAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
             Assert.Equal(125m, charged.Order!.Total);
             Assert.Equal("notCharged", charged.Order.ChargeStatus);
+        }
+
+        [Fact]
+        public async Task FeatureFlagIsReadableWithoutCallingTheOrderRouteAndBidsNotifyTheBuyer()
+        {
+            await using var db = NewDb();
+            Assert.False(new BuyerProjectService(db).Features().ProjectOrdersEnabled);
+            Assert.True(new BuyerProjectService(db, orders: new ProjectOrderOptions { Enabled = true }).Features().ProjectOrdersEnabled);
+
+            var owner = await Identity(db, "buyer-a@example.com");
+            var seeded = await Seed(db, owner);
+            var notifier = new RecordingNotifier();
+            var projects = new BuyerProjectService(db, notifier, new ProjectOrderOptions { Enabled = true });
+            var shop = await Shop(db, "Secret Shop", "hidden-shop@example.com", "555-0199");
+            var detail = await projects.GetAsync(owner, seeded.ProjectId, null, null, CancellationToken.None);
+            Assert.True(detail.Project!.ProjectOrdersEnabled);
+
+            var bid = await projects.SubmitBidAsync(shop, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "part",
+                PartId = seeded.PartA1,
+                Amount = 18m,
+                EstimatedShipping = 4m,
+                LeadTimeDays = 7
+            }, CancellationToken.None);
+            Assert.Equal(201, bid.StatusCode);
+            Assert.Equal(7, bid.Bid!.LeadTimeDays);
+            Assert.Equal(7, bid.Bid.LeadDays);
+            await projects.AwardAsync(seeded.ProjectId, bid.Bid.Id, owner, false, owner, CancellationToken.None);
+
+            Assert.Equal(["project.bid_received", "project.awarded"], notifier.Events.Select(row => row.Type).ToArray());
+            var received = notifier.Events[0].Json;
+            Assert.Contains("\"estimatedShipping\":4", received);
+            Assert.Contains("\"amount\":18", received);
+            Assert.Contains("\"leadTimeDays\":7", received);
+            Assert.DoesNotContain("Secret Shop", received);
+            Assert.DoesNotContain("555-0199", received);
+            Assert.DoesNotContain("hidden-shop@example.com", received);
+            var awarded = notifier.Events[1].Json;
+            Assert.Contains("Secret Shop", awarded);
+            Assert.Contains("\"estimatedShipping\":4", awarded);
+            Assert.DoesNotContain("555-0199", awarded);
+            Assert.DoesNotContain("hidden-shop@example.com", awarded);
+        }
+
+        [Fact]
+        public void FeaturesRouteDoesNotUseTheOrderPath()
+        {
+            var method = typeof(BuyerProjectsController).GetMethod(nameof(BuyerProjectsController.Features));
+            Assert.NotNull(method);
+            Assert.Equal("features", method!.GetCustomAttributes(typeof(HttpGetAttribute), inherit: true).Cast<HttpGetAttribute>().Single().Template);
+            Assert.NotEmpty(method.GetCustomAttributes(typeof(AllowAnonymousAttribute), inherit: true));
+            Assert.DoesNotContain("orders", method.GetCustomAttributes(typeof(HttpGetAttribute), inherit: true).Cast<HttpGetAttribute>().Single().Template);
         }
 
         [Fact]
@@ -677,6 +744,17 @@ namespace Vectarr.Palooza.Tests
             public Guid PartA1 { get; init; }
             public Guid PartA2 { get; init; }
             public Guid PartB { get; init; }
+        }
+
+        private sealed class RecordingNotifier : IBidLotNotifier
+        {
+            public List<(string Type, string Json)> Events { get; } = [];
+
+            public Task PublishAsync(int ownerIdentityId, string eventType, object data, CancellationToken cancellationToken)
+            {
+                Events.Add((eventType, JsonSerializer.Serialize(data)));
+                return Task.CompletedTask;
+            }
         }
 
         private sealed class MemoryFileStore : IBidLotFileStore

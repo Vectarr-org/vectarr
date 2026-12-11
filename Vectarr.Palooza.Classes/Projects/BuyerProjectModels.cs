@@ -46,6 +46,12 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public string Currency { get; set; } = "";
         public int LeadDays { get; set; }
+        /// <summary>Same number as <see cref="LeadDays"/>. Matches the bid-lot field name.</summary>
+        public int LeadTimeDays
+        {
+            get => LeadDays;
+            set => LeadDays = value;
+        }
         public string? Notes { get; set; }
         public DateTime SubmittedAt { get; set; }
         public DateTime? AwardedAt { get; set; }
@@ -94,6 +100,8 @@ namespace Vectarr.Palooza.Classes.Projects
         public List<ProjectStatusCount> StatusCounts { get; set; } = [];
         public bool AllowSplitBidding { get; set; }
         public bool OfferWholePackage { get; set; }
+        /// <summary>Whether POST /api/projects/{id}/orders is available. Read this instead of calling the order route.</summary>
+        public bool ProjectOrdersEnabled { get; set; }
         public DateTime? PublishedAt { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
@@ -113,11 +121,19 @@ namespace Vectarr.Palooza.Classes.Projects
         public bool AllowSplitBidding { get; set; }
         public bool OfferWholePackage { get; set; }
         public DateTime? PublishedAt { get; set; }
+        public string? ShipToCity { get; set; }
+        public string? ShipToState { get; set; }
+        public string? ShipToCountry { get; set; }
         public int LotCount { get; set; }
         public int PartCount { get; set; }
         public int BidCount { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
+    }
+
+    public sealed class BuyerProjectFeaturesModel
+    {
+        public bool ProjectOrdersEnabled { get; set; }
     }
 
     public sealed class BuyerProjectListResponse
@@ -249,6 +265,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public decimal? EstimatedShipping { get; set; }
         public string? Currency { get; set; }
         public int? LeadDays { get; set; }
+        public int? LeadTimeDays { get; set; }
         public string? Notes { get; set; }
         public List<BuyerProjectLotAmountModel>? LotBreakdown { get; set; }
     }

@@ -121,6 +121,33 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             return new BuyerProjectOrderResult { StatusCode = 201, Order = Map(order, replayed: false) };
         }
 
+        public async Task<BuyerProjectOrderResult> GetAsync(int ownerIdentityId, Guid projectId, Guid? orderId, CancellationToken cancellationToken)
+        {
+            if (!_options.Enabled)
+            {
+                return Disabled();
+            }
+
+            var project = await _db.BuyerProjects.FirstOrDefaultAsync(row => row.PublicId == projectId && !row.IsRemoved, cancellationToken);
+            if (project == null || project.OwnerIdentityId != ownerIdentityId)
+            {
+                return Missing();
+            }
+
+            var query = _db.BuyerProjectOrders
+                .Include(row => row.Lines).ThenInclude(row => row.Parts)
+                .Where(row => row.BuyerProjectId == project.Id && !row.IsRemoved);
+            var order = orderId.HasValue
+                ? await query.FirstOrDefaultAsync(row => row.PublicId == orderId.Value, cancellationToken)
+                : await query.OrderByDescending(row => row.CreatedDate).FirstOrDefaultAsync(cancellationToken);
+            if (order == null)
+            {
+                return Problem(404, "No project order exists.");
+            }
+
+            return new BuyerProjectOrderResult { Order = Map(order, replayed: false) };
+        }
+
         public async Task<BuyerProjectOrderResult> ChargeAsync(int ownerIdentityId, Guid projectId, Guid orderId, CancellationToken cancellationToken)
         {
             if (!_options.Enabled)
