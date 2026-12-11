@@ -255,6 +255,32 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return result.Lot == null ? NotFound() : Ok(result.Lot);
         }
 
+        [HttpPost("{id:guid}/parts/{partId:guid}/bids/{bidId:guid}/decline")]
+        public async Task<IActionResult> DeclineBid(Guid id, Guid partId, Guid bidId, [FromBody] DeclineBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.DeclineBidAsync(owner.IdentityId, id, partId, bidId, body?.Reason, cancellationToken);
+            return result.Lot == null ? StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Message = result.Message }) : Ok(result.Lot);
+        }
+
+        [HttpPost("{id:guid}/decline")]
+        public async Task<IActionResult> DeclineLot(Guid id, [FromBody] DeclineBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.DeclineLotAsync(owner.IdentityId, id, body?.Reason, cancellationToken);
+            return result.Lot == null ? StatusCode(result.StatusCode, result.Message == null ? null : new ApiMessage { Message = result.Message }) : Ok(result.Lot);
+        }
+
         [HttpPost("{id:guid}/parts/{partId:guid}/bids/{bidId:guid}/accept")]
         public async Task<IActionResult> AcceptBid(Guid id, Guid partId, Guid bidId, CancellationToken cancellationToken)
         {
@@ -524,6 +550,11 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 Sha256 = hash,
                 Open = () => new MemoryStream(bytes, writable: false)
             };
+        }
+
+        public sealed class DeclineBody
+        {
+            public string? Reason { get; set; }
         }
 
         public sealed class BidDeadlineBody

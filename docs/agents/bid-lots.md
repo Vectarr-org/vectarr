@@ -84,7 +84,7 @@ Zip limits: 500 MB compressed, 2 GB uncompressed, 2000 entries, 150 MB per file.
 
 `GET /api/bid-lots` and `GET /api/bid-lots/{id}` are scoped to the signed-in buyer. Another buyer's id is 404. Send `If-None-Match` or `updatedSince` to get 304 when nothing changed. The response `ETag` is weak.
 
-The buyer payload includes part files, ship-to (city, state, postal code, country), and bids. A bid shows amount, currency, lead days, notes, and status. It does not show supplier name, workshop, unit cost, or markup.
+The buyer payload includes part files, ship-to (city, state, postal code, country), and bids. A bid's `amount` is the buyer price. It also shows currency, lead time, notes, and status. It does not show the supplier name or workshop. The shop's own bid response shows the price that shop submitted. `estimatedShipping` is unchanged.
 
 `POST /api/bid-lots/{id}/cancel` cancels the lot.
 
@@ -108,7 +108,7 @@ The response includes `secret` once (`whsec_...`). It is stored so Vectarr can s
 
 Private, loopback, link-local, and metadata addresses are rejected, including a public name that resolves to one of those. Redirects are not followed.
 
-Events: `bid.received`, `bid.accepted`, `lot.status_changed`, `lot.deadline_passed`, `upload.validated`, and `webhook.ping`.
+Events: `bid.received`, `bid.accepted`, `bid.declined`, `lot.status_changed`, `lot.deadline_passed`, `upload.validated`, and `webhook.ping`. `bid.received` and `bid.declined` send the buyer price. They do not include the shop name.
 
 Each POST has `X-Vectarr-Signature: t=<unix seconds>,v1=<hex>` and `X-Vectarr-Timestamp`. `v1` is HMAC-SHA256 of `{t}.{raw body}` using the secret. Reject timestamps more than 5 minutes off.
 

@@ -244,10 +244,10 @@ namespace Vectarr.Palooza.Tests
                 LeadDays = 14
             }, CancellationToken.None);
             var comparison = await projects.CompareAsync(owner, seeded.ProjectId, null, null, CancellationToken.None);
-            Assert.Equal(140m, comparison.Comparison!.Split.Amount);
+            Assert.Equal(182m, comparison.Comparison!.Split.Amount);
             Assert.Equal(21, comparison.Comparison.Split.LeadDays);
             Assert.True(comparison.Comparison.Split.CoversAllParts);
-            Assert.Equal(120m, comparison.Comparison.BestPackage!.Amount);
+            Assert.Equal(156m, comparison.Comparison.BestPackage!.Amount);
             Assert.Equal("package", comparison.Comparison.LowerOption);
             Assert.DoesNotContain("Low Shop", JsonSerializer.Serialize(comparison.Comparison));
             Assert.DoesNotContain("High Shop", JsonSerializer.Serialize(comparison.Comparison));
@@ -293,7 +293,7 @@ namespace Vectarr.Palooza.Tests
                 LeadDays = 20
             }, CancellationToken.None);
             var beforeProject = (await projects.GetAsync(owner, seeded.ProjectId, null, null, CancellationToken.None)).Project;
-            Assert.Contains(beforeProject!.Bids, bid => bid.Amount == 80m && bid.Notes == "CNC only");
+            Assert.Contains(beforeProject!.Bids, bid => bid.Amount == 104m && bid.Notes == "CNC only");
             var before = JsonSerializer.Serialize(beforeProject);
             Assert.DoesNotContain("Secret Shop", before);
             Assert.DoesNotContain("Denver", before);
@@ -313,9 +313,9 @@ namespace Vectarr.Palooza.Tests
             var awarded = await projects.AwardAsync(seeded.ProjectId, lotBid.Bid!.Id, owner, false, owner, CancellationToken.None);
             Assert.Equal("closed", awarded.Project!.Bids.Single(bid => bid.Id == package.Bid!.Id).Status);
             var after = JsonSerializer.Serialize(awarded.Project);
-            Assert.Contains("Secret Shop", after);
-            Assert.Contains("Denver", after);
-            Assert.Equal("CO", awarded.Project.Bids.Single(bid => bid.Status == "awarded").AwardedSupplier!.State);
+            Assert.DoesNotContain("Secret Shop", after);
+            Assert.DoesNotContain("Denver", after);
+            Assert.Null(awarded.Project.Bids.Single(bid => bid.Status == "awarded").AwardedSupplier);
             Assert.DoesNotContain("555-0199", after);
             Assert.DoesNotContain("hidden-shop@example.com", after);
             Assert.DoesNotContain("80202", after);
@@ -367,6 +367,8 @@ namespace Vectarr.Palooza.Tests
             Assert.True(since.NotModified);
 
             await projects.AwardAsync(id, bid.Bid!.Id, owner, false, owner, CancellationToken.None);
+            var payable = await db.BuyerProjectOrders.SingleAsync();
+            Assert.Equal(200, (await new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true }).MarkPaidAsync(owner, true, id, payable.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-1", Amount = payable.AmountDue }, CancellationToken.None)).StatusCode);
             var awarded = await projects.GetAsync(owner, id, withBids.ETag, null, CancellationToken.None);
             Assert.False(awarded.NotModified);
             Assert.Equal("awarded", awarded.Project!.Status);
@@ -384,7 +386,7 @@ namespace Vectarr.Palooza.Tests
         public async Task ProjectOrdersStayOffUnlessTheFlagIsOnAndNeverCharge()
         {
             var source = File.ReadAllText(RepoFile("Vectarr.Palooza.ApiBusiness/Services/BuyerProjectServices/BuyerProjectOrderService.cs"));
-            Assert.DoesNotContain("Stripe", source);
+            Assert.DoesNotContain("PaymentIntent", source);
             Assert.DoesNotContain("QuoteRequest", source);
             Assert.DoesNotContain("dueToday", source);
             Assert.DoesNotContain("RateCard", source);
@@ -420,19 +422,21 @@ namespace Vectarr.Palooza.Tests
             var hidden = await disabled.CreateAsync(owner, seeded.ProjectId, CancellationToken.None);
             Assert.Equal(404, hidden.StatusCode);
             Assert.Equal(ProjectOrderCharge.DisabledMessage, hidden.Message);
-            Assert.Empty(await db.BuyerProjectOrders.ToListAsync());
+            Assert.Single(await db.BuyerProjectOrders.ToListAsync());
 
             var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true });
             Assert.Equal(404, (await orders.CreateAsync(other, seeded.ProjectId, CancellationToken.None)).StatusCode);
             var created = await orders.CreateAsync(owner, seeded.ProjectId, CancellationToken.None);
-            Assert.Equal(201, created.StatusCode);
-            Assert.Equal(125m, created.Order!.Total);
+            Assert.True(created.Order!.Replayed);
+            Assert.Equal(162.50m, created.Order.Total);
+            Assert.Equal(162.50m, created.Order.AmountDue);
             Assert.Equal("notCharged", created.Order.ChargeStatus);
-            Assert.Equal("paymentPending", created.Order.Status);
+            Assert.Equal(ProjectPaymentStatus.AwaitingPayment, created.Order.PaymentStatus);
             Assert.Contains("Nothing was charged", created.Order.ChargeMessage);
             Assert.Equal(2, created.Order.Lines.Count);
             var orderJson = JsonSerializer.Serialize(created.Order);
-            Assert.Contains("Secret Shop", orderJson);
+            Assert.DoesNotContain("Secret Shop", orderJson);
+            Assert.DoesNotContain("Denver", orderJson);
             Assert.DoesNotContain("555-0199", orderJson);
             Assert.DoesNotContain("hidden-shop@example.com", orderJson);
             Assert.DoesNotContain("80202", orderJson);
@@ -445,7 +449,8 @@ namespace Vectarr.Palooza.Tests
 
             var charged = await orders.ChargeAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
             Assert.Equal("notCharged", charged.Order!.ChargeStatus);
-            Assert.Equal(125m, charged.Order.Total);
+            Assert.Equal(162.50m, charged.Order.Total);
+            Assert.Equal(ProjectPaymentStatus.AwaitingPayment, charged.Order.PaymentStatus);
             Assert.Contains("Nothing was charged", charged.Order.ChargeMessage);
         }
 
@@ -514,16 +519,16 @@ namespace Vectarr.Palooza.Tests
             }, CancellationToken.None);
 
             var comparison = await projects.CompareAsync(owner, seeded.ProjectId, null, null, CancellationToken.None);
-            Assert.Equal(80m, comparison.Comparison!.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.Amount);
+            Assert.Equal(104m, comparison.Comparison!.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.Amount);
             Assert.Equal(15m, comparison.Comparison.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.EstimatedShipping);
-            Assert.Equal(95m, comparison.Comparison.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.EstimatedAllIn);
-            Assert.Equal(125m, comparison.Comparison.Split.Amount);
+            Assert.Equal(119m, comparison.Comparison.Lots.Single(row => row.Id == seeded.LotA.ToString("D")).Best!.EstimatedAllIn);
+            Assert.Equal(162.50m, comparison.Comparison.Split.Amount);
             Assert.Null(comparison.Comparison.Split.EstimatedShipping);
             Assert.Null(comparison.Comparison.Split.EstimatedAllIn);
             Assert.Equal(8, comparison.Comparison.Split.LeadDays);
-            Assert.Equal(200m, comparison.Comparison.BestPackage!.Amount);
+            Assert.Equal(260m, comparison.Comparison.BestPackage!.Amount);
             Assert.Equal(20m, comparison.Comparison.BestPackage.EstimatedShipping);
-            Assert.Equal(220m, comparison.Comparison.BestPackage.EstimatedAllIn);
+            Assert.Equal(280m, comparison.Comparison.BestPackage.EstimatedAllIn);
             Assert.Equal("split", comparison.Comparison.LowerOption);
 
             await projects.AwardAsync(seeded.ProjectId, lot.Bid.Id, owner, false, owner, CancellationToken.None);
@@ -536,21 +541,23 @@ namespace Vectarr.Palooza.Tests
 
             var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true });
             var created = await orders.CreateAsync(owner, seeded.ProjectId, CancellationToken.None);
-            Assert.Equal(125m, created.Order!.Total);
+            Assert.Equal(162.50m, created.Order!.Total);
+            Assert.Equal(162.50m, created.Order.AmountDue);
             Assert.Null(created.Order.EstimatedAllIn);
             Assert.Equal(15m, created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).EstimatedShipping);
             Assert.Null(created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).EstimatedShipping);
             var loaded = await orders.GetAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
             Assert.Equal(created.Order.Id, loaded.Order!.Id);
-            Assert.Equal(125m, loaded.Order.Total);
+            Assert.Equal(162.50m, loaded.Order.Total);
             var stranger = await Identity(db, "buyer-b@example.com");
             Assert.Equal(404, (await orders.GetAsync(stranger, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
             var disabled = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = false });
             Assert.Equal(404, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
             Assert.Equal(ProjectOrderCharge.DisabledMessage, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).Message);
             var charged = await orders.ChargeAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
-            Assert.Equal(125m, charged.Order!.Total);
+            Assert.Equal(162.50m, charged.Order!.Total);
             Assert.Equal("notCharged", charged.Order.ChargeStatus);
+            Assert.Equal(ProjectPaymentStatus.AwaitingPayment, charged.Order.PaymentStatus);
         }
 
         [Fact]
@@ -584,13 +591,15 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal(["project.bid_received", "project.awarded"], notifier.Events.Select(row => row.Type).ToArray());
             var received = notifier.Events[0].Json;
             Assert.Contains("\"estimatedShipping\":4", received);
-            Assert.Contains("\"amount\":18", received);
+            Assert.Contains("23.4", received);
+            Assert.DoesNotContain("\"amount\":18", received);
             Assert.Contains("\"leadTimeDays\":7", received);
             Assert.DoesNotContain("Secret Shop", received);
             Assert.DoesNotContain("555-0199", received);
             Assert.DoesNotContain("hidden-shop@example.com", received);
             var awarded = notifier.Events[1].Json;
-            Assert.Contains("Secret Shop", awarded);
+            Assert.DoesNotContain("Secret Shop", awarded);
+            Assert.DoesNotContain("Denver", awarded);
             Assert.Contains("\"estimatedShipping\":4", awarded);
             Assert.DoesNotContain("555-0199", awarded);
             Assert.DoesNotContain("hidden-shop@example.com", awarded);
@@ -748,11 +757,11 @@ namespace Vectarr.Palooza.Tests
 
         private sealed class RecordingNotifier : IBidLotNotifier
         {
-            public List<(string Type, string Json)> Events { get; } = [];
+            public List<(int IdentityId, string Type, string Json)> Events { get; } = [];
 
             public Task PublishAsync(int ownerIdentityId, string eventType, object data, CancellationToken cancellationToken)
             {
-                Events.Add((eventType, JsonSerializer.Serialize(data)));
+                Events.Add((ownerIdentityId, eventType, JsonSerializer.Serialize(data)));
                 return Task.CompletedTask;
             }
         }

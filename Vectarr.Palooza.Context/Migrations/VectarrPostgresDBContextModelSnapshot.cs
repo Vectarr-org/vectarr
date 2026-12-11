@@ -943,6 +943,12 @@ namespace Vectarr.Palooza.Context.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)");
 
+                    b.Property<string>("DeclineReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DeclinedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<decimal?>("EstimatedShipping")
                         .HasColumnType("numeric");
 
@@ -1362,10 +1368,20 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<decimal>("BuyerAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<string>("Currency")
                         .IsRequired()
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)");
+
+                    b.Property<string>("DeclineReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DeclinedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<decimal?>("EstimatedShipping")
                         .HasPrecision(12, 2)
@@ -1382,6 +1398,10 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     b.Property<int>("LeadDays")
                         .HasColumnType("integer");
+
+                    b.Property<decimal>("MarkupPercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
@@ -1435,6 +1455,10 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     b.Property<int>("BidLotId")
                         .HasColumnType("integer");
+
+                    b.Property<decimal>("BuyerAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<int>("BuyerProjectBidId")
                         .HasColumnType("integer");
@@ -1548,6 +1572,10 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AmountDue")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<int>("BuyerProjectId")
                         .HasColumnType("integer");
 
@@ -1577,13 +1605,54 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Property<DateTime>("LastModified")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("PaidAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("PaidByIdentityId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("PaymentAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<string>("PaymentFailureNote")
+                        .HasColumnType("text");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("PaymentStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("StartNoticeSentAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
+
+                    b.Property<string>("StripeInvoiceId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("StripeInvoiceStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("HostedInvoiceUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<decimal>("Total")
                         .HasPrecision(12, 2)
@@ -1620,6 +1689,10 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Property<int>("BuyerProjectOrderId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal>("BuyerAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone");
 
@@ -1638,6 +1711,10 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     b.Property<int>("LeadDays")
                         .HasColumnType("integer");
+
+                    b.Property<decimal>("MarkupPercent")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)");
 
                     b.Property<string>("Scope")
                         .IsRequired()
@@ -1660,6 +1737,10 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Property<string>("SupplierState")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
+
+                    b.Property<decimal>("ShopAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.HasKey("Id");
 
@@ -3269,6 +3350,44 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.HasKey("Date", "Bucket");
 
                     b.ToTable("Metrics.DailyCounts");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.ProcessedStripeEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EventId")
+                        .IsUnique();
+
+                    b.ToTable("Quote.ProcessedStripeEvents");
                 });
 
             modelBuilder.Entity("Vectarr.Palooza.Model.UserAccount", b =>

@@ -2,7 +2,7 @@
 
 A project is one product: the buyer's bid lots and parts, grouped so a shop can bid a lot, a part, or the whole package. Base URL: `https://api.vectarr.com`.
 
-This does not change instant-quote checkout, `dueToday`, `Bid.Shipping`, or rate cards. A bid amount is the price the shop sent. Nothing here adds markup or invents a price.
+This does not change instant-quote checkout, `dueToday`, `Bid.Shipping`, or rate cards. A shop submits a price. The buyer, comparison, orders, and buyer webhooks show the buyer price for that bid. `estimatedShipping` is copied through unchanged and is not part of the buyer price. The shop reads back the price it submitted. The supplier's name, city, and state are not on buyer responses. The label stays `Supplier A`, `Supplier B`, and so on.
 
 The live OpenAPI document is `GET /openapi.json` on the API host. A subset with examples is `docs/openapi/buyer-projects.openapi.json`.
 
@@ -14,10 +14,10 @@ Keep them as two concepts.
 | --- | --- | --- |
 | Who owns it | The buyer | A Vectarr admin |
 | What it is | A marketplace RFQ for a whole BOM | An admin-priced BOM with markup |
-| Price | A shop's bid | Unit cost × markup, USD and INR |
+| Price | The buyer price for a shop bid | An admin-priced quote in USD and INR |
 | Who sees it | The owning buyer, and shops after an admin publishes it | Anyone with the share token |
 
-The customer page for a marketplace job is `GET /api/projects/{id}` and `GET /api/projects/{id}/status` on this API. Do not serve that page from PR #5's public project payload: that payload is a marked-up quote and must not be mixed with shop bids.
+The customer page for a marketplace job is `GET /api/projects/{id}` and `GET /api/projects/{id}/status` on this API. Do not serve that page from the public customer-project payload. That payload is a separate admin-priced quote.
 
 A later link, after PR #5 merges, can store an optional id on each side when Vectarr takes a buyer project in-house as a managed quote. There is no foreign key today, because that table is not on this branch. Do not merge the two tables. Markup and supplier cost stay off this API.
 
@@ -171,7 +171,7 @@ A bid on the buyer payload:
 }
 ```
 
-`supplierLabel` is stable: the lowest workshop id on the project is Supplier A, then B, then Z, then AA. It is not the workshop id. Before award, `awardedSupplier` is null. After award it is `{ "name", "city", "state" }`. Phone, email, street, and the shop's postal code are not on this payload. There is no unit cost and no markup.
+`supplierLabel` is stable: the lowest workshop id on the project is Supplier A, then B, then Z, then AA. It is not the workshop id. `amount` is the buyer price. Phone, email, street, city, state, the shop name, and the shop's postal code are not on this payload, including after award.
 
 An admin `GET /api/admin/projects/{id}` uses the same shape and fills `awardedSupplier` on every bid, still without phone, email, street, or postal code.
 
@@ -191,9 +191,11 @@ Closed and awarded bids are listed and are not candidates. Withdrawn bids and bi
 
 ## Award
 
-`POST /api/projects/{id}/awards` with `{ "bidId": "..." }`. An admin uses `POST /api/admin/projects/{id}/awards` and the award is marked on the buyer's behalf.
+`POST /api/projects/{id}/awards` with `{ "bidId": "..." }`. Only the project owner can award. Another buyer is 404. An admin uses `POST /api/admin/projects/{id}/awards` and the award is marked on the buyer's behalf.
 
-Awarding a bid closes every other submitted bid that covers any of the same parts. A package bid and a per-lot bid conflict when their parts overlap. A bid on a different lot stays open. A second award cannot reuse a part. A withdrawn or closed bid cannot be awarded.
+`POST /api/projects/{id}/bids/{bidId}/decline` declines one submitted bid. `POST /api/projects/{id}/lots/{lotId}/decline` declines every submitted bid on that lot. The body may be `{ "reason": "..." }` or empty. Declining again returns the same result and does not send another event. A declined bid cannot be awarded.
+
+Awarding a bid closes every other submitted bid that covers any of the same parts. A package bid and a per-lot bid conflict when their parts overlap. A bid on a different lot stays open. A second award cannot reuse a part. A withdrawn, closed, or declined bid cannot be awarded. Award creates the project order in `awaitingPayment`. It does not tell the shop to start.
 
 Awarded parts move to `awarded` on the project and on the bid-lot part.
 
@@ -205,9 +207,13 @@ While the flag is off, `POST /api/projects/{id}/orders` and `POST /api/projects/
 
 `GET /api/projects/{id}/orders` and `GET /api/projects/{id}/orders/{orderId}` return that order. They are 404 while the flag is off.
 
-Shop bid and award events go out on the existing buyer webhook dispatcher as `project.bid_received` and `project.awarded`. The bid event has the supplier label, price, `estimatedShipping`, and `leadTimeDays`. It does not include the shop name. The award event adds name, city, and state.
+Shop bid, award, and decline events go out on the existing buyer webhook dispatcher as `project.bid_received`, `project.awarded`, and `project.bid_declined`. Each event has the supplier label, the buyer price, `estimatedShipping`, and `leadTimeDays`. It does not include the shop name, city, or state. The shop is not notified by those events.
 
-While it is on, create builds one order from the awarded bids. Each line is one awarded bid: the bid price, `estimatedShipping` when the shop sent one, the parts that bid covers, and the supplier label plus name, city, and state. `total` is the sum of the prices only. `estimatedShipping` and `estimatedAllIn` on the order are display fields. They are null when any line has no shipping estimate. No markup is added, and shipping is not charged. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409.
+Award writes one order with `paymentStatus: awaitingPayment`. `amountDue` and `total` are the sum of the buyer prices only. `estimatedShipping` is display-only and is not included. A shop start notice, `project.authorized_to_start`, is sent once when the order becomes `paid`, and not before. A second confirmation does not send it again.
+
+An admin creates a draft Stripe invoice with `POST /api/admin/projects/{id}/orders/{orderId}/invoice`. The description is `Vectarr project {referenceNumber}`. Stripe metadata is only `project_order_id` and `reference`. Nothing is sent until `POST /api/admin/projects/{id}/orders/{orderId}/invoice/send`, which stores `hostedInvoiceUrl`. If Stripe is not configured, the order still exists and invoice creation returns `Payments are not configured.` A wire payment is `POST /api/admin/projects/{id}/orders/{orderId}/mark-paid` with method, reference, and amount. A non-admin is 403. `POST /api/admin/projects/{id}/orders/{orderId}/status` moves a paid order to `inProduction` and then `shipped`, or cancels an unpaid or paid order. The buyer reads `paymentStatus`, `amountDue`, and `hostedInvoiceUrl` on the project and on the order. `charge` still does not charge a card.
+
+While project orders are enabled, create returns the order from the awarded bids. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409. Shipping is not charged.
 
 `charge` sets `chargeStatus` to `notCharged` and does not call a payment provider. `chargeMessage` says nothing was charged. This path does not use instant-quote checkout.
 

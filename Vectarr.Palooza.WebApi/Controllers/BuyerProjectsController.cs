@@ -187,6 +187,30 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return BuyerProjectResponses.From(Response, await _projects.StatusAsync(owner.IdentityId, id, Request.Headers.IfNoneMatch.ToString(), updatedSince, cancellationToken));
         }
 
+        [HttpPost("{id:guid}/bids/{bidId:guid}/decline")]
+        public async Task<IActionResult> DeclineBid(Guid id, Guid bidId, [FromBody] BuyerProjectDeclineRequest? request, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            return BuyerProjectResponses.From(Response, await _projects.DeclineBidAsync(owner.IdentityId, id, bidId, request?.Reason, cancellationToken));
+        }
+
+        [HttpPost("{id:guid}/lots/{lotId:guid}/decline")]
+        public async Task<IActionResult> DeclineLot(Guid id, Guid lotId, [FromBody] BuyerProjectDeclineRequest? request, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            return BuyerProjectResponses.From(Response, await _projects.DeclineLotAsync(owner.IdentityId, id, lotId, request?.Reason, cancellationToken));
+        }
+
         [HttpPost("{id:guid}/awards")]
         public async Task<IActionResult> Award(Guid id, [FromBody] BuyerProjectAwardRequest request, CancellationToken cancellationToken)
         {

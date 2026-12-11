@@ -101,6 +101,7 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.UnitCost).HasPrecision(12, 2);
             builder.Property(x => x.MarkupPercent).HasPrecision(6, 2);
             builder.Property(x => x.Notes).HasColumnType("text");
+            builder.Property(x => x.DeclineReason).HasColumnType("text");
             builder.Property(x => x.SupplierName).HasMaxLength(200);
             builder.Property(x => x.InternalNotes).HasColumnType("text");
             builder.HasOne(x => x.BidLotPart)

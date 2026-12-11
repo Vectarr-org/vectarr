@@ -12,11 +12,25 @@ namespace Vectarr.Palooza.Model
         public Guid PublicId { get; set; }
         public int BuyerProjectId { get; set; }
         public virtual BuyerProject? BuyerProject { get; set; }
-        public string Status { get; set; } = "paymentPending";
+        public string Status { get; set; } = "awaitingPayment";
+        public string PaymentStatus { get; set; } = "awaitingPayment";
+        public string? PaymentMethod { get; set; }
+        public string? PaymentReference { get; set; }
+        public decimal? PaymentAmount { get; set; }
+        public int? PaidByIdentityId { get; set; }
+        public DateTime? PaidAt { get; set; }
+        /// <summary>Set when the shop start notice is sent. A later mark-paid does not send it again.</summary>
+        public DateTime? StartNoticeSentAt { get; set; }
         public string ChargeStatus { get; set; } = "notCharged";
         public string ChargeMessage { get; set; } = "";
         public string Currency { get; set; } = "usd";
+        /// <summary>Sum of buyer prices for the awarded parts. Estimated shipping is not included.</summary>
+        public decimal AmountDue { get; set; }
         public decimal Total { get; set; }
+        public string? StripeInvoiceId { get; set; }
+        public string? StripeInvoiceStatus { get; set; }
+        public string? HostedInvoiceUrl { get; set; }
+        public string? PaymentFailureNote { get; set; }
         public virtual ICollection<BuyerProjectOrderLine> Lines { get; set; } = new List<BuyerProjectOrderLine>();
     }
 }

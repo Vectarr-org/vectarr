@@ -178,6 +178,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         /// <summary>Estimated shipping quoted by the shop. Display only. Not added to <see cref="Amount"/>.</summary>
         public decimal? EstimatedShipping { get; set; }
         public string? Notes { get; set; }
+        public string? DeclineReason { get; set; }
         public DateTime ReceivedAt { get; set; }
     }
 

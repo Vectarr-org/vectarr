@@ -27,6 +27,7 @@ namespace Vectarr.Palooza.Classes.Projects
         public const string Withdrawn = "withdrawn";
         public const string Awarded = "awarded";
         public const string Closed = "closed";
+        public const string Declined = "declined";
     }
 
     public static class BuyerProjectRoutes
@@ -94,7 +95,20 @@ namespace Vectarr.Palooza.Classes.Projects
         public const string DisabledMessage = "Project orders are not enabled.";
         public const string NotChargedMessage =
             "No payment provider is connected for project orders. Nothing was charged. Instant-quote checkout, dueToday, and Bid.Shipping are not used.";
+        public const string PaymentsNotConfigured = "Payments are not configured.";
     }
+
+    /// <summary>Buyer payment state for a project order. A shop is not told to start until Paid.</summary>
+    public static class ProjectPaymentStatus
+    {
+        public const string AwaitingPayment = "awaitingPayment";
+        public const string Paid = "paid";
+        public const string InProduction = "inProduction";
+        public const string Shipped = "shipped";
+        public const string Cancelled = "cancelled";
+        public const string StartEvent = "project.authorized_to_start";
+    }
+
     public static class ProjectVocabulary
     {
         public const string Manufactured = "manufactured";

@@ -16,6 +16,8 @@ namespace Vectarr.Palooza.Classes.BidLots
             "workshop",
             "workshopName",
             "unitCost",
+            "shopPrice",
+            "buyerAmount",
             "markup",
             "markupPercent",
             "internalNotes",

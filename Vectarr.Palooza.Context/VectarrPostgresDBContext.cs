@@ -43,6 +43,7 @@ public DbSet<BuyerWebhook> BuyerWebhooks { get; set; } = null!;
         public DbSet<ProjectLineOption> ProjectLineOptions { get; set; } = null!;
         public DbSet<ProjectLineFile> ProjectLineFiles { get; set; } = null!;
         public DbSet<ProjectChange> ProjectChanges { get; set; } = null!;
+        public DbSet<ProcessedStripeEvent> ProcessedStripeEvents { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {

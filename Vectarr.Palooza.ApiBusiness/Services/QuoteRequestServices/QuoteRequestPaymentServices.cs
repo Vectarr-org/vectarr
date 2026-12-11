@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Vectarr.Palooza.ApiBusiness.Services.BillingServices;
+using Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices;
 using Vectarr.Palooza.Classes.Api;
 using Vectarr.Palooza.CoreClasses.Enums;
 using Vectarr.Palooza.DataAccess;
@@ -34,15 +35,17 @@ namespace Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices
         private readonly StripeCustomerServices _customers;
         private readonly QuoteRequestServices _quoteRequestServices;
         private readonly ILogger<QuoteRequestPaymentServices> _logger;
+        private readonly BuyerProjectOrderService? _projectOrders;
 
         public QuoteRequestPaymentServices(IUnitOfWork unitOfWork, StripeGateway stripe, StripeCustomerServices customers,
-            QuoteRequestServices quoteRequestServices, ILogger<QuoteRequestPaymentServices> logger)
+            QuoteRequestServices quoteRequestServices, ILogger<QuoteRequestPaymentServices> logger, BuyerProjectOrderService? projectOrders = null)
         {
             _unitOfWork = unitOfWork;
             _stripe = stripe;
             _customers = customers;
             _quoteRequestServices = quoteRequestServices;
             _logger = logger;
+            _projectOrders = projectOrders;
         }
 
         /// <summary>
@@ -152,7 +155,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices
         /// Handles a Stripe webhook call. Returns false when the signature is invalid (answer 400);
         /// true for handled and ignored events (answer 200).
         /// </summary>
-        public bool HandleWebhook(string json, string? signatureHeader)
+        public async Task<bool> HandleWebhook(string json, string? signatureHeader)
         {
             var stripeConfig = _stripe.GetConfig();
             if (string.IsNullOrWhiteSpace(stripeConfig.WebhookSecret))
@@ -169,6 +172,19 @@ namespace Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices
             {
                 _logger.LogWarning(ex, "Rejected Stripe webhook call (invalid signature or payload).");
                 return false;
+            }
+
+            if (stripeEvent.Data?.Object is Stripe.Invoice invoice
+                && stripeEvent.Type is BuyerProjectOrderService.InvoicePaid or BuyerProjectOrderService.InvoicePaymentFailed or BuyerProjectOrderService.InvoiceVoided)
+            {
+                if (_projectOrders != null)
+                {
+                    invoice.Metadata.TryGetValue(StripeProjectInvoiceClient.OrderMetadataKey, out var orderId);
+                    invoice.Metadata.TryGetValue(StripeProjectInvoiceClient.ReferenceMetadataKey, out var reference);
+                    await _projectOrders.ApplyInvoiceEventAsync(stripeEvent.Id, stripeEvent.Type, orderId, reference, invoice.AmountPaid, CancellationToken.None);
+                }
+
+                return true;
             }
 
             if (stripeEvent.Type == PaymentIntentSucceeded && stripeEvent.Data?.Object is Stripe.PaymentIntent intent)
