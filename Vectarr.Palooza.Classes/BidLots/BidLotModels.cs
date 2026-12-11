@@ -40,6 +40,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public BidLotShipTo? ShipTo { get; set; }
         public List<string> Files { get; set; } = [];
         public List<string> ReferenceFiles { get; set; } = [];
+        public DateTime? BidDeadline { get; set; }
 
         public string LotKey => !string.IsNullOrWhiteSpace(LotId) ? LotId.Trim() : (LotName ?? "").Trim();
     }
@@ -70,6 +71,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string? Process { get; set; }
         public string? Folder { get; set; }
         public BidLotShipTo? ShipTo { get; set; }
+        public DateTime? BidDeadline { get; set; }
         public List<string> ReferenceFiles { get; set; } = [];
         public List<BidLotManifestPart> Parts { get; set; } = [];
     }
@@ -159,6 +161,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string ShipToSource { get; set; } = "lot";
         public BidLotShipTo? ShipTo { get; set; }
         public int SortOrder { get; set; }
+        public DateTime? BidDeadline { get; set; }
         public DateTime UpdatedAt { get; set; }
         public List<BidLotFileBuyerModel> Files { get; set; } = [];
         public List<BidLotBidBuyerModel> Bids { get; set; } = [];
@@ -177,6 +180,7 @@ namespace Vectarr.Palooza.Classes.BidLots
         public string? Folder { get; set; }
         /// <summary>Null until a Vectarr admin publishes the lot to the public library.</summary>
         public DateTime? PublishedAt { get; set; }
+        public DateTime? BidDeadline { get; set; }
         public BidLotShipTo? ShipTo { get; set; }
         public List<BidLotFileBuyerModel> ReferenceFiles { get; set; } = [];
         public DateTime CreatedAt { get; set; }

@@ -15,6 +15,8 @@ namespace Vectarr.Palooza.Context
         public DbSet<BidLotReceivedBid> BidLotReceivedBids { get; set; } = null!;
         public DbSet<BuyerApiKey> BuyerApiKeys { get; set; } = null!;
         public DbSet<ApiIdempotencyRecord> ApiIdempotencyRecords { get; set; } = null!;
+        public DbSet<BuyerWebhook> BuyerWebhooks { get; set; } = null!;
+        public DbSet<BuyerWebhookDelivery> BuyerWebhookDeliveries { get; set; } = null!;
 
         public VectarrPostgresDBContext(DbContextOptions<VectarrPostgresDBContext> options) : base(options)
         {

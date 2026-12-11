@@ -134,6 +134,38 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return Ok(result.Lot);
         }
 
+        /// <summary>Sets or clears the lot bid deadline. A date without a time means the end of that UTC day. Null clears it.</summary>
+        [HttpPost("{id:guid}/deadline")]
+        public async Task<IActionResult> Deadline(Guid id, [FromBody] BidDeadlineBody? body, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            if (!Vectarr.Palooza.Classes.Jobs.BidDeadline.TryParse(body?.BidDeadline, out var utc, out var error))
+            {
+                return BadRequest(new ApiMessage { Message = error! });
+            }
+
+            var result = await _lots.SetDeadlineAsync(owner.IdentityId, id, utc, cancellationToken);
+            return result.Lot == null ? NotFound() : Ok(result.Lot);
+        }
+
+        [HttpPost("{id:guid}/parts/{partId:guid}/bids/{bidId:guid}/accept")]
+        public async Task<IActionResult> AcceptBid(Guid id, Guid partId, Guid bidId, CancellationToken cancellationToken)
+        {
+            var owner = Owner();
+            if (owner.Error != null)
+            {
+                return owner.Error;
+            }
+
+            var result = await _lots.AcceptBidAsync(owner.IdentityId, id, partId, bidId, cancellationToken);
+            return result.Lot == null ? NotFound() : Ok(result.Lot);
+        }
+
         [HttpPost("{id:guid}/cancel")]
         public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
         {
@@ -373,6 +405,11 @@ namespace Vectarr.Palooza.WebApi.Controllers
                 Sha256 = hash,
                 Open = () => new MemoryStream(bytes, writable: false)
             };
+        }
+
+        public sealed class BidDeadlineBody
+        {
+            public string? BidDeadline { get; set; }
         }
     }
 }

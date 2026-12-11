@@ -4,8 +4,8 @@ namespace Vectarr.Palooza.Classes.Jobs
 {
     /// <summary>
     /// A published job stays visible to shops after the first pending bid.
-    /// It leaves the list when it is awarded, accepted, removed, manually priced, or no longer published.
-    /// Job has no bidding deadline column.
+    /// It leaves the list when it is awarded, accepted, removed, manually priced, no longer published,
+    /// or past its optional bid deadline.
     /// </summary>
     public static class WorkshopOpenJobRules
     {
@@ -14,13 +14,16 @@ namespace Vectarr.Palooza.Classes.Jobs
             bool isRemoved,
             bool manualPricing,
             int? winningBidId,
-            bool hasAcceptedBid)
+            bool hasAcceptedBid,
+            DateTime? bidDeadlineUtc = null,
+            DateTime? utcNow = null)
         {
             return status == JobStatusEnum.Published
                 && !isRemoved
                 && !manualPricing
                 && winningBidId == null
-                && !hasAcceptedBid;
+                && !hasAcceptedBid
+                && BidDeadline.IsOpen(bidDeadlineUtc, utcNow ?? DateTime.UtcNow);
         }
     }
 }

@@ -80,6 +80,7 @@ namespace Vectarr.Palooza.Classes.BidLots
                     Process = catalogRow?.Process,
                     Folder = catalogRow?.Folder,
                     ShipTo = SharedShip(parts) ?? (singleUngrouped ? parsed.Document.ShipTo : null),
+                    BidDeadline = singleUngrouped ? parsed.Document.BidDeadline : null,
                     Parts = parts,
                     ReferenceFiles = catalogRow?.ReferenceFiles.ToList() ?? []
                 };

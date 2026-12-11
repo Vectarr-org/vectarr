@@ -8,6 +8,7 @@ using Vectarr.Palooza.Exceptions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using System.Net.Http;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Vectarr.Palooza.Model;
@@ -167,6 +168,14 @@ namespace Vectarr.Palooza.WebApi
             services.AddScoped<IBidLotFileStore, LocalBidLotFileStore>();
             services.AddScoped<BidLotService>();
             services.AddScoped<BuyerApiKeyService>();
+            services.AddScoped<IWebhookDns, DnsWebhookResolver>();
+            services.AddHttpClient<IWebhookHttpSender, HttpWebhookSender>()
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+            services.AddScoped<WebhookDispatcher>();
+            services.AddScoped<IBidLotNotifier>(sp => sp.GetRequiredService<WebhookDispatcher>());
+            services.AddScoped<BuyerWebhookService>();
+            services.AddScoped<BidReceivedMailer>();
+            services.AddHostedService<BidNotificationWorker>();
 
             services.AddDefaultIdentity<UserAccount>(options => options.SignIn.RequireConfirmedAccount = false)
              .AddRoles<Model.IdentityRole>()  // <-- Add this line to enable role support

@@ -406,6 +406,9 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("BidDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("City")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
@@ -419,6 +422,9 @@ namespace Vectarr.Palooza.Context.Migrations
                         .HasColumnType("character varying(56)");
 
                     b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeadlineNotifiedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Folder")
@@ -561,6 +567,9 @@ namespace Vectarr.Palooza.Context.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("BidDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("BidLotId")
                         .HasColumnType("integer");
@@ -961,6 +970,117 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.ToTable("Identity.BuyerApiKeys");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhook", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BuyerApiKeyId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("OwnerIdentityId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SigningSecret")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerIdentityId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("Identity.BuyerWebhooks");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhookDelivery", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BuyerWebhookId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsRemoved")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("LastStatusCode")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuyerWebhookId");
+
+                    b.HasIndex("State", "NextAttemptAt");
+
+                    b.ToTable("Identity.BuyerWebhookDeliveries");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.ChatMessage", b =>
                 {
                     b.Property<int>("Id")
@@ -1211,6 +1331,9 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Property<bool>("AutoAcceptQcReport")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTime?>("BidDeadlineUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("CostVsSpeed")
                         .HasColumnType("integer");
 
@@ -1255,6 +1378,18 @@ namespace Vectarr.Palooza.Context.Migrations
 
                     b.Property<bool>("RequireQcConfirmation")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("ShipToCity")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ShipToCountry")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ShipToPostalCode")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ShipToState")
+                        .HasColumnType("text");
 
                     b.Property<int?>("SourceFinish")
                         .HasColumnType("integer");
@@ -2424,6 +2559,17 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhookDelivery", b =>
+                {
+                    b.HasOne("Vectarr.Palooza.Model.BuyerWebhook", "Webhook")
+                        .WithMany("Deliveries")
+                        .HasForeignKey("BuyerWebhookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Webhook");
+                });
+
             modelBuilder.Entity("Vectarr.Palooza.Model.ChatMessage", b =>
                 {
                     b.HasOne("Vectarr.Palooza.Model.Creator", "Creator")
@@ -2849,6 +2995,11 @@ namespace Vectarr.Palooza.Context.Migrations
                     b.Navigation("Keywords");
 
                     b.Navigation("Sections");
+                });
+
+            modelBuilder.Entity("Vectarr.Palooza.Model.BuyerWebhook", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("Vectarr.Palooza.Model.Creator", b =>

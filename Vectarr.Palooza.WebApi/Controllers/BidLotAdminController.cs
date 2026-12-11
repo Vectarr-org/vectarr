@@ -51,6 +51,18 @@ namespace Vectarr.Palooza.WebApi.Controllers
             return NoContent();
         }
 
+        [HttpPost("{id:guid}/parts/{partId:guid}/bids")]
+        public async Task<IActionResult> RecordBid(Guid id, Guid partId, [FromBody] ReceivedBidBody? body, CancellationToken cancellationToken)
+        {
+            if (!_admin.IsCurrentUserVectarrAdmin())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
+            }
+
+            var bidId = await _lots.RecordReceivedBidAsync(id, partId, body?.Amount, body?.Currency, body?.LeadDays, body?.Notes, cancellationToken);
+            return bidId == null ? NotFound() : Ok(new { id = bidId });
+        }
+
         [HttpPost("{id:guid}/unpublish")]
         public async Task<IActionResult> Unpublish(Guid id, CancellationToken cancellationToken)
         {
@@ -65,6 +77,14 @@ namespace Vectarr.Palooza.WebApi.Controllers
             }
 
             return NoContent();
+        }
+
+        public sealed class ReceivedBidBody
+        {
+            public decimal? Amount { get; set; }
+            public string? Currency { get; set; }
+            public int? LeadDays { get; set; }
+            public string? Notes { get; set; }
         }
     }
 }

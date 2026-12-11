@@ -1,4 +1,5 @@
 using Vectarr.Palooza.Classes.Api;
+using Vectarr.Palooza.Classes.Jobs;
 using Vectarr.Palooza.CoreClasses.Enums;
 
 namespace Vectarr.Palooza.Classes.Privacy
@@ -54,6 +55,49 @@ namespace Vectarr.Palooza.Classes.Privacy
                 or WorkOrderStatusEnum.Disputed;
         }
 
+        /// <summary>
+        /// Shops see the job's own city, state, and country. Postal code stays off the shop payload.
+        /// A missing job ship-to falls back to the profile city, state, and country.
+        /// </summary>
+        public static void ApplyJobShipTo(JobModel job, MarketplaceViewer viewer)
+        {
+            var stored = new JobShipToFields
+            {
+                City = job.ShipToCity,
+                State = job.ShipToState,
+                PostalCode = job.ShipToPostalCode,
+                Country = job.ShipToCountry
+            };
+            JobShipToFields? profile = null;
+            if (job.Creator?.Address != null)
+            {
+                profile = new JobShipToFields
+                {
+                    City = job.Creator.Address.City,
+                    State = job.Creator.Address.State,
+                    PostalCode = job.Creator.Address.PostalCode,
+                    Country = string.IsNullOrWhiteSpace(job.Creator.Address.CountryCode)
+                        ? null
+                        : job.Creator.Address.CountryCode
+                };
+            }
+
+            var resolved = JobShipToRules.Resolve(stored, checkout: null, profile);
+            if (viewer.Kind == MarketplaceViewerKind.Shop)
+            {
+                resolved = JobShipToRules.ForShop(resolved);
+                if (job.Creator != null)
+                {
+                    job.Creator.Company = null;
+                }
+            }
+
+            job.ShipToCity = resolved.City;
+            job.ShipToState = resolved.State;
+            job.ShipToPostalCode = resolved.PostalCode;
+            job.ShipToCountry = resolved.Country;
+        }
+
         public static void RedactExactShipping(AddressModel? address, bool canSeeExact)
         {
             if (address == null || canSeeExact)
@@ -93,6 +137,7 @@ namespace Vectarr.Palooza.Classes.Privacy
             var awarded = job.AwardedWorkshopId;
             var accepted = awarded.HasValue;
             RedactExactShipping(job.Creator?.Address, CanSeeExactShipping(viewer, awarded, accepted));
+            ApplyJobShipTo(job, viewer);
 
             if (includeBids && job.Bids != null)
             {

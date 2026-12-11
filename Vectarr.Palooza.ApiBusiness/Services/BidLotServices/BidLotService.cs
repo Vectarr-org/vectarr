@@ -45,12 +45,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
         private readonly VectarrPostgresDBContext _db;
         private readonly IBidLotFileStore _files;
         private readonly ILogger<BidLotService> _logger;
+        private readonly IBidLotNotifier? _notifier;
+        private readonly BidReceivedMailer? _mailer;
 
-        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger)
+        public BidLotService(VectarrPostgresDBContext db, IBidLotFileStore files, ILogger<BidLotService> logger, IBidLotNotifier? notifier = null, BidReceivedMailer? mailer = null)
         {
             _db = db;
             _files = files;
             _logger = logger;
+            _notifier = notifier;
+            _mailer = mailer;
         }
 
         public async Task<BidLotCommandResult> SubmitAsync(BidLotSubmitRequest request, CancellationToken cancellationToken)
@@ -268,6 +272,11 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             await _db.SaveChangesAsync(cancellationToken);
+            if (_notifier != null)
+            {
+                await _notifier.PublishAsync(ownerIdentityId, "lot.status_changed", new { lotId = lot.PublicId, status = BidLotStatuses.Cancelled }, cancellationToken);
+            }
+
             return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
         }
 
@@ -276,10 +285,12 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             var lots = await WithChildren(_db.BidLots.AsNoTracking())
                 .Where(lot => lot.PublishedAt != null && !lot.IsRemoved && lot.Status == BidLotStatuses.Open)
                 .ToListAsync(cancellationToken);
+            var now = DateTime.UtcNow;
             return new PublicBidLotListResponse
             {
                 Lots = lots
-                    .SelectMany(lot => lot.Parts.Where(part => !part.IsRemoved && part.Status == BidLotStatuses.Open)
+                    .SelectMany(lot => lot.Parts.Where(part => !part.IsRemoved && part.Status == BidLotStatuses.Open
+                            && Vectarr.Palooza.Classes.Jobs.BidDeadline.IsOpen(part.BidDeadlineUtc ?? lot.BidDeadlineUtc, now))
                         .Select(part => BidLotMapper.ToPublic(lot, part)))
                     .OrderBy(card => card.Name, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(card => card.Id, StringComparer.Ordinal)
@@ -303,6 +314,97 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             }
 
             return BidLotMapper.ToPublic(part.BidLot, part);
+        }
+
+        public async Task<BidLotCommandResult> SetDeadlineAsync(int ownerIdentityId, Guid publicId, DateTime? bidDeadlineUtc, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, publicId, cancellationToken);
+            if (lot == null)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            lot.BidDeadlineUtc = bidDeadlineUtc;
+            lot.DeadlineNotifiedAt = null;
+            lot.LastModified = DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            if (_notifier != null)
+            {
+                await _notifier.PublishAsync(ownerIdentityId, "lot.status_changed", new { lotId = lot.PublicId, bidDeadline = bidDeadlineUtc, status = lot.Status }, cancellationToken);
+            }
+
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
+        }
+
+        public async Task<Guid?> RecordReceivedBidAsync(Guid lotId, Guid partId, decimal? amount, string? currency, int? leadDays, string? notes, CancellationToken cancellationToken)
+        {
+            var lot = await WithChildren(_db.BidLots).FirstOrDefaultAsync(row => row.PublicId == lotId && !row.IsRemoved, cancellationToken);
+            var part = lot?.Parts.FirstOrDefault(row => row.PublicId == partId && !row.IsRemoved);
+            if (lot == null || part == null)
+            {
+                return null;
+            }
+
+            var bid = new BidLotReceivedBid
+            {
+                PublicId = Guid.NewGuid(),
+                Status = BidLotBidStatuses.Received,
+                Amount = amount,
+                Currency = currency,
+                LeadDays = leadDays,
+                Notes = notes,
+                ReceivedAt = DateTime.UtcNow
+            };
+            part.Bids.Add(bid);
+            part.LastModified = DateTime.UtcNow;
+            lot.LastModified = DateTime.UtcNow;
+            await _db.SaveChangesAsync(cancellationToken);
+            if (_notifier != null)
+            {
+                await _notifier.PublishAsync(lot.OwnerIdentityId, "bid.received", new
+                {
+                    lotId = lot.PublicId,
+                    partId = part.PublicId,
+                    bidId = bid.PublicId,
+                    amount,
+                    currency,
+                    leadDays
+                }, cancellationToken);
+            }
+
+            if (_mailer != null)
+            {
+                var email = await _db.Set<Identity>().Where(row => row.Id == lot.OwnerIdentityId).Select(row => row.EmailAddress).FirstOrDefaultAsync(cancellationToken);
+                await _mailer.NotifyAsync(email, part.PartNumber, lot.Name, cancellationToken);
+            }
+
+            return bid.PublicId;
+        }
+
+        public async Task<BidLotCommandResult> AcceptBidAsync(int ownerIdentityId, Guid lotId, Guid partId, Guid bidId, CancellationToken cancellationToken)
+        {
+            var lot = await LoadOwnedAsync(ownerIdentityId, lotId, cancellationToken);
+            var part = lot?.Parts.FirstOrDefault(row => row.PublicId == partId && !row.IsRemoved);
+            var bid = part?.Bids.FirstOrDefault(row => row.PublicId == bidId && !row.IsRemoved);
+            if (lot == null || part == null || bid == null)
+            {
+                return new BidLotCommandResult { StatusCode = 404 };
+            }
+
+            var now = DateTime.UtcNow;
+            bid.Status = BidLotBidStatuses.Awarded;
+            bid.LastModified = now;
+            part.Status = BidLotStatuses.Awarded;
+            part.LastModified = now;
+            lot.LastModified = now;
+            await _db.SaveChangesAsync(cancellationToken);
+            if (_notifier != null)
+            {
+                await _notifier.PublishAsync(ownerIdentityId, "bid.accepted", new { lotId = lot.PublicId, partId = part.PublicId, bidId = bid.PublicId }, cancellationToken);
+                await _notifier.PublishAsync(ownerIdentityId, "lot.status_changed", new { lotId = lot.PublicId, partId = part.PublicId, status = BidLotStatuses.Awarded }, cancellationToken);
+            }
+
+            return new BidLotCommandResult { StatusCode = 200, Lot = BidLotMapper.ToBuyer(lot) };
         }
 
         public async Task<bool> SetPublishedAsync(Guid publicId, bool publish, CancellationToken cancellationToken)
@@ -338,7 +440,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 PostalCode = document.ShipTo?.PostalCode,
                 Country = document.ShipTo?.Country,
                 ManifestHash = assembly.RequestHash,
-                PublishedAt = null
+                PublishedAt = null,
+                BidDeadlineUtc = document.BidDeadline
             };
             var order = 1;
             foreach (var partDocument in document.Parts)
@@ -368,7 +471,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                     State = partDocument.ShipTo?.State,
                     PostalCode = partDocument.ShipTo?.PostalCode,
                     Country = partDocument.ShipTo?.Country,
-                    SortOrder = order++
+                    SortOrder = order++,
+                    BidDeadlineUtc = partDocument.BidDeadline
                 };
                 var match = assembly.PartMatches.FirstOrDefault(item => ReferenceEquals(item.Part, partDocument));
                 if (match != null)
@@ -538,6 +642,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 Process = lot.Process,
                 Folder = lot.Folder,
                 PublishedAt = lot.PublishedAt.HasValue ? DateTime.SpecifyKind(lot.PublishedAt.Value, DateTimeKind.Utc) : null,
+                BidDeadline = lot.BidDeadlineUtc.HasValue ? DateTime.SpecifyKind(lot.BidDeadlineUtc.Value, DateTimeKind.Utc) : null,
                 ShipTo = Ship(lot.City, lot.State, lot.PostalCode, lot.Country),
                 ReferenceFiles = lot.ReferenceFiles.Where(file => !file.IsRemoved).Select(ToFile).ToList(),
                 CreatedAt = DateTime.SpecifyKind(lot.CreatedDate, DateTimeKind.Utc),
@@ -624,6 +729,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 ShipToSource = partShip == null ? "lot" : "part",
                 ShipTo = partShip ?? Ship(lot.City, lot.State, lot.PostalCode, lot.Country),
                 SortOrder = part.SortOrder,
+                BidDeadline = part.BidDeadlineUtc.HasValue ? DateTime.SpecifyKind(part.BidDeadlineUtc.Value, DateTimeKind.Utc) : null,
                 UpdatedAt = DateTime.SpecifyKind(part.LastModified, DateTimeKind.Utc),
                 Files = part.Files.Where(file => !file.IsRemoved).Select(ToFile).ToList(),
                 Bids = bids

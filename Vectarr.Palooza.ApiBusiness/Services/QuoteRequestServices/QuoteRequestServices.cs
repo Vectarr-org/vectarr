@@ -720,6 +720,20 @@ namespace Vectarr.Palooza.ApiBusiness.Services.QuoteRequestServices
 
             try
             {
+                var paid = Repository.GetModel(id, includeSnapshot: false);
+                if (paid?.JobId is int jobId)
+                {
+                    UnitOfWork.Repositories.JobRepository.ApplyCheckoutShipTo(
+                        jobId, paid.ShippingCity, paid.ShippingState, paid.ShippingPostalCode, paid.ShippingCountry);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not copy the checkout ship-to onto the job for quote request {Id}.", id);
+            }
+
+            try
+            {
                 var model = Repository.GetModel(id, includeSnapshot: false);
                 if (model != null)
                 {

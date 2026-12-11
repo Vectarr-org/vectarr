@@ -10,7 +10,8 @@
     { "name": "Public" },
     { "name": "Bid lots" },
     { "name": "API keys" },
-    { "name": "Admin" }
+    { "name": "Admin" },
+    { "name": "Webhooks" }
   ],
   "paths": {
     "/api/public/bid-lots": {
@@ -167,6 +168,32 @@
         }
       }
     },
+    "/api/bid-lots/{id}/deadline": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "setBidLotDeadline",
+        "summary": "Set, extend, or clear the lot bid deadline. A YYYY-MM-DD value means 23:59:59 UTC that day.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "bidDeadline": "2026-12-31" } } }
+        },
+        "responses": { "200": { "description": "Updated buyer lot." }, "400": { "description": "Unparseable deadline." }, "404": { "description": "Not your lot." } }
+      }
+    },
+    "/api/bid-lots/{id}/parts/{partId}/bids/{bidId}/accept": {
+      "post": {
+        "tags": ["Bid lots"],
+        "operationId": "acceptBid",
+        "summary": "Buyer accepts one bid. Fires bid.accepted and lot.status_changed.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "bidId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Updated lot." }, "404": { "description": "Not found." } }
+      }
+    },
     "/api/bid-lots/{id}/cancel": {
       "post": {
         "tags": ["Bid lots"],
@@ -199,6 +226,65 @@
         "operationId": "revokeBuyerApiKey",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "responses": { "204": { "description": "Revoked." }, "404": { "description": "Not your key." } }
+      }
+    },
+    "/api/buyer/webhooks": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "createBuyerWebhook",
+        "summary": "Register a webhook. Rejects private and loopback URLs. secret is returned once.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "url": "https://example.com/hooks/vectarr", "apiKeyId": null } } }
+        },
+        "responses": { "201": { "description": "{ id, url, apiKeyId, secret, createdAt }" }, "400": { "description": "URL blocked." } }
+      },
+      "get": {
+        "tags": ["Webhooks"],
+        "operationId": "listBuyerWebhooks",
+        "summary": "Registered hooks. No secrets.",
+        "responses": { "200": { "description": "{ webhooks: [...] }" } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/ping": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "pingBuyerWebhook",
+        "summary": "Deliver a webhook.ping event now.",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Latest delivery state." }, "404": { "description": "Not your hook." } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/deliveries": {
+      "get": {
+        "tags": ["Webhooks"],
+        "operationId": "listWebhookDeliveries",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "Delivery log. No signing secret." } }
+      }
+    },
+    "/api/buyer/webhooks/{id}/revoke": {
+      "post": {
+        "tags": ["Webhooks"],
+        "operationId": "revokeBuyerWebhook",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "204": { "description": "Revoked." }, "404": { "description": "Not your hook." } }
+      }
+    },
+    "/api/admin/bid-lots/{id}/parts/{partId}/bids": {
+      "post": {
+        "tags": ["Admin"],
+        "operationId": "recordReceivedBid",
+        "summary": "Admin records a received bid and fires bid.received. No supplier field.",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+          { "name": "partId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "example": { "amount": 40, "currency": "usd", "leadDays": 12, "notes": "Quoted as drawn" } } }
+        },
+        "responses": { "200": { "description": "{ id }" }, "403": { "description": "Not an admin." }, "404": { "description": "Unknown part." } }
       }
     },
     "/api/admin/bid-lots/{id}/publish": {

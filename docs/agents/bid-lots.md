@@ -86,10 +86,40 @@ The buyer payload includes part files, ship-to (city, state, postal code, countr
 
 `POST /api/bid-lots/{id}/cancel` cancels the lot.
 
+## Deadline
+
+Optional UTC bid deadline on the lot and on each part. A part uses its own deadline when set, otherwise the lot deadline.
+
+JSON: `"bidDeadline": "2026-12-31"` or a full ISO date-time. A date with no time means 23:59:59 UTC that day.
+
+CSV column: `bid_deadline` (aliases `deadline`).
+
+`POST /api/bid-lots/{lotId}/deadline` with `{ "bidDeadline": "2026-12-31" }` sets or extends it. `null` clears it. The same body field works on create.
+
+The public library and `GET` workshop available jobs omit items whose deadline is in the past. `GET /api/public/bid-lots/{partId}` still returns a past-deadline part so a client can read it; the list does not.
+
+## Webhooks
+
+`POST /api/buyer/webhooks` with `{ "url": "https://example.com/hooks/vectarr", "apiKeyId": null }`.
+
+The response includes `secret` once (`whsec_...`). It is stored so Vectarr can sign deliveries. List and delivery log do not return it. `apiKeyId` is optional and records which key the hook belongs to. Omit it for an account-wide hook.
+
+Private, loopback, link-local, and metadata addresses are rejected, including a public name that resolves to one of those. Redirects are not followed.
+
+Events: `bid.received`, `bid.accepted`, `lot.status_changed`, `lot.deadline_passed`, and `webhook.ping`.
+
+Each POST has `X-Vectarr-Signature: t=<unix seconds>,v1=<hex>` and `X-Vectarr-Timestamp`. `v1` is HMAC-SHA256 of `{t}.{raw body}` using the secret. Reject timestamps more than 5 minutes off.
+
+Failed deliveries retry after 1 minute, 5 minutes, 30 minutes, and 2 hours, then stop. `GET /api/buyer/webhooks/{id}/deliveries` is the log. `POST /api/buyer/webhooks/{id}/ping` sends a test event immediately. `POST /api/buyer/webhooks/{id}/revoke` disables the hook.
+
+A buyer accepts a bid with `POST /api/bid-lots/{lotId}/parts/{partId}/bids/{bidId}/accept`. An admin records a received bid with `POST /api/admin/bid-lots/{lotId}/parts/{partId}/bids` and `{ "amount": 40, "currency": "usd", "leadDays": 12, "notes": "Quoted as drawn" }`. That payload does not include a supplier name.
+
+## Email
+
+`BidNotifications:EmailEnabled` defaults to false. When it is false, no "new bid on your part" email is sent. Do not turn it on in this repo. The message uses the existing SMTP2Go sender and does not include the shop name.
+
 ## Not in this API
 
-Webhooks are not implemented. A signed webhook needs a delivery queue, retries, and a secret stored only as a hash. Poll with `If-None-Match` or `updatedSince`. TODO: add webhooks when that can be done without a new paid service.
+Shop bidding UI is still a later change. The admin record-bid route is the write path that fires `bid.received` until shops post bids themselves.
 
-Shops do not submit bids on these lots yet. The buyer `bids` array stays empty until a later write path records one. That write must keep supplier identity and markup off the buyer and public JSON.
-
-Classic workshop jobs still have no ship-to of their own. Shops bidding on a job still see the posting account's city and state. A published bid-lot part shows the lot or part ship-to instead. Jobs stay on the available-jobs list after the first pending bid and leave when a bid is accepted or the job is no longer published. Jobs have no bidding deadline column.
+Classic jobs now have their own ship-to. Shops see `shipToCity`, `shipToState`, and `shipToCountry` on the job. They do not see `shipToPostalCode` or the buyer's company name on that payload. A paid quote request copies its checkout address onto the linked job. Otherwise a new job copies the profile, and a blank job still falls back to the profile city, state, and country when it is read.

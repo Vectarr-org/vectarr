@@ -31,6 +31,7 @@ namespace Vectarr.Palooza.Model
         public string? PostalCode { get; set; }
         public string? Country { get; set; }
         public int SortOrder { get; set; }
+        public DateTime? BidDeadlineUtc { get; set; }
         public virtual ICollection<BidLotFile> Files { get; set; } = new List<BidLotFile>();
         public virtual ICollection<BidLotReceivedBid> Bids { get; set; } = new List<BidLotReceivedBid>();
     }

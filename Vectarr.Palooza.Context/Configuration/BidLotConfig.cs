@@ -23,6 +23,8 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.Country).HasMaxLength(56);
             builder.Property(x => x.ManifestHash).HasMaxLength(64);
             builder.Property(x => x.PublishedAt);
+            builder.Property(x => x.BidDeadlineUtc);
+            builder.Property(x => x.DeadlineNotifiedAt);
             builder.Property(x => x.Notes).HasColumnType("text");
             builder.HasIndex(x => new { x.OwnerIdentityId, x.ClientReference })
                 .IsUnique()

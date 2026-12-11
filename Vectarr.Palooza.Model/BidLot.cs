@@ -23,6 +23,8 @@ namespace Vectarr.Palooza.Model
         public string? ManifestHash { get; set; }
         /// <summary>Null until a Vectarr admin publishes the lot. The public library only lists published lots.</summary>
         public DateTime? PublishedAt { get; set; }
+        public DateTime? BidDeadlineUtc { get; set; }
+        public DateTime? DeadlineNotifiedAt { get; set; }
         public virtual ICollection<BidLotPart> Parts { get; set; } = new List<BidLotPart>();
         public virtual ICollection<BidLotFile> ReferenceFiles { get; set; } = new List<BidLotFile>();
     }

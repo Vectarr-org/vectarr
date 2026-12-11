@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Vectarr.Palooza.Classes.Jobs;
 
 namespace Vectarr.Palooza.Classes.BidLots
 {
@@ -96,6 +97,12 @@ namespace Vectarr.Palooza.Classes.BidLots
                 result.Document.Notes = ReadString(root, "notes", "buyerNotes");
                 result.Document.ClientReference = ReadString(root, "clientReference", "clientRef");
                 result.Document.ShipTo = ReadShip(root);
+                if (!TryDeadline(ReadString(root, "bidDeadline", "deadline"), null, null, result, out var lotDeadline))
+            {
+                return;
+            }
+
+            result.Document.BidDeadline = lotDeadline;
                 if (TryProperty(root, out var parts, "parts"))
                 {
                     ReadParts(parts, result);
@@ -157,6 +164,12 @@ namespace Vectarr.Palooza.Classes.BidLots
                 ClientReference = ReadString(element, "clientReference", "clientRef", "lineId"),
                 ShipTo = ReadShip(element)
             };
+            if (!TryDeadline(ReadString(element, "bidDeadline", "deadline"), row, part.PartNumber, result, out var jsonDeadline))
+            {
+                return;
+            }
+
+            part.BidDeadline = jsonDeadline;
             part.PartName ??= part.Description;
             if (TryProperty(element, out var qtyPerCart, "qtyPerCart"))
             {
@@ -303,6 +316,12 @@ namespace Vectarr.Palooza.Classes.BidLots
                 }
 
                 part.Notes = JoinNotes(part.Notes, ExtraCsvNotes(extraColumns, cells));
+                if (!TryDeadline(Cell("bidDeadline"), part.Row, part.PartNumber, result, out var deadline))
+                {
+                    continue;
+                }
+
+                part.BidDeadline = deadline;
 
                 var quantityText = Cell("quantity");
                 if (quantityText.Length == 0)
@@ -858,6 +877,17 @@ namespace Vectarr.Palooza.Classes.BidLots
             return true;
         }
 
+        private static bool TryDeadline(string? text, int? row, string? partNumber, BidLotManifestParseResult result, out DateTime? utc)
+        {
+            if (!BidDeadline.TryParse(text, out utc, out var error))
+            {
+                result.Issues.Add(Error(BidLotIssueCode.BadRow, row, partNumber, error!));
+                return false;
+            }
+
+            return true;
+        }
+
         private static string? JoinNotes(string? notes, string? extra)
         {
             if (string.IsNullOrWhiteSpace(extra))
@@ -1027,7 +1057,9 @@ namespace Vectarr.Palooza.Classes.BidLots
             ["shiptopostal"] = "postalCode",
             ["shiptopostalcode"] = "postalCode",
             ["shiptocountry"] = "country",
-            ["shiptozip"] = "postalCode"
+            ["shiptozip"] = "postalCode",
+            ["biddeadline"] = "bidDeadline",
+            ["deadline"] = "bidDeadline"
         };
 
         private static List<(int Line, List<string> Cells)> ParseTable(string text)

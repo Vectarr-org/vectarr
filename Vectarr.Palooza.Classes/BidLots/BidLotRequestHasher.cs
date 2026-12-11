@@ -47,6 +47,7 @@ namespace Vectarr.Palooza.Classes.BidLots
                 kind = document.Kind,
                 process = document.Process,
                 folder = document.Folder,
+                bidDeadline = document.BidDeadline,
                 referenceFiles = document.ReferenceFiles.OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray(),
                 parts = document.Parts
                     .OrderBy(part => part.PartNumber, StringComparer.OrdinalIgnoreCase)
@@ -70,6 +71,7 @@ namespace Vectarr.Palooza.Classes.BidLots
                         requirements = part.Requirements,
                         notes = part.Notes,
                         clientReference = part.ClientReference,
+                        bidDeadline = part.BidDeadline,
                         shipTo = Ship(part.ShipTo),
                         files = part.Files.OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray(),
                         referenceFiles = part.ReferenceFiles.OrderBy(file => file, StringComparer.OrdinalIgnoreCase).ToArray()
