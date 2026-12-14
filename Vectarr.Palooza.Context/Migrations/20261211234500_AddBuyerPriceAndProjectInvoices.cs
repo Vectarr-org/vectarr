@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Vectarr.Palooza.Context.Migrations
 {
     /// <inheritdoc />
+    [Microsoft.EntityFrameworkCore.Infrastructure.DbContext(typeof(VectarrPostgresDBContext))]
     [Migration("20261211234500_AddBuyerPriceAndProjectInvoices")]
     public class AddBuyerPriceAndProjectInvoices : Migration
     {

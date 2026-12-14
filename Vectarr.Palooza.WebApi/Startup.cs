@@ -241,6 +241,9 @@ services.AddScoped<IWebhookDns, DnsWebhookResolver>();
 
             services.AddSwaggerGen(c =>
             {
+                // AdminProjectController (int id) and BuyerProjectAdminController (guid id) share GET api/admin/projects/{id}.
+                // Routing tells them apart by id type, but OpenAPI cannot, so the document lists the first one.
+                c.ResolveConflictingActions(descriptions => descriptions.First());
                 c.SwaggerDoc("v1", new OpenApiInfo
                 {
                     Title = "Vectarr",
