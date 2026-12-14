@@ -52,15 +52,23 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 Currency = request.Currency
             }, new Stripe.RequestOptions { IdempotencyKey = "vectarr-project-invoice-" + request.ProjectOrderId }, cancellationToken);
 
-            await new Stripe.InvoiceItemService(client).CreateAsync(new Stripe.InvoiceItemCreateOptions
+            var items = new Stripe.InvoiceItemService(client);
+            var lines = request.Lines.Count == 0
+                ? [new ProjectInvoiceLine { Description = request.Description, AmountMinor = request.AmountMinor }]
+                : request.Lines;
+            for (var index = 0; index < lines.Count; index++)
             {
-                Customer = request.CustomerId,
-                Invoice = invoice.Id,
-                Amount = request.AmountMinor,
-                Currency = request.Currency,
-                Description = request.Description,
-                Metadata = metadata
-            }, new Stripe.RequestOptions { IdempotencyKey = "vectarr-project-invoice-item-" + request.ProjectOrderId }, cancellationToken);
+                var line = lines[index];
+                await items.CreateAsync(new Stripe.InvoiceItemCreateOptions
+                {
+                    Customer = request.CustomerId,
+                    Invoice = invoice.Id,
+                    Amount = line.AmountMinor,
+                    Currency = request.Currency,
+                    Description = line.Description,
+                    Metadata = metadata
+                }, new Stripe.RequestOptions { IdempotencyKey = "vectarr-project-invoice-item-" + request.ProjectOrderId + "-" + index }, cancellationToken);
+            }
 
             return new ProjectInvoiceDraft
             {

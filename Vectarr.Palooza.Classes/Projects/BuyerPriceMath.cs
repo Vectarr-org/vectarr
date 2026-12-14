@@ -17,6 +17,7 @@ namespace Vectarr.Palooza.Classes.Projects
     /// <summary>
     /// Turns a shop price into the price a buyer sees.
     /// Shipping, the field estimated shipping, taxes, and tariffs are not inputs and are never added.
+    /// Quoted shipping is charged later, at cost, by <see cref="BuyerOrderTotal"/>.
     /// Lead time is not an input.
     /// Rounding is to cents with <see cref="MidpointRounding.AwayFromZero"/>: a remainder of exactly half a cent
     /// rounds away from zero (11.055 becomes 11.06, 0.065 becomes 0.07). This is not banker's rounding.

@@ -1110,7 +1110,9 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             {
                 var payable = graph.Project.Orders.Where(row => !row.IsRemoved).OrderByDescending(row => row.CreatedDate).FirstOrDefault();
                 project.PaymentStatus = payable?.PaymentStatus;
-                project.AmountDue = payable?.AmountDue;
+                project.AmountDue = payable == null
+                    ? null
+                    : BuyerOrderTotal.Sum(payable.Lines.Where(row => !row.IsRemoved).Select(row => (row.BuyerAmount, row.EstimatedShipping)));
                 project.HostedInvoiceUrl = payable?.HostedInvoiceUrl;
             }
 
@@ -1192,7 +1194,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
         private async Task<Graph?> LoadAsync(Guid projectId, CancellationToken cancellationToken)
         {
             var project = await _db.BuyerProjects
-                .Include(row => row.Orders)
+                .Include(row => row.Orders).ThenInclude(row => row.Lines)
                 .Include(row => row.Lots).ThenInclude(row => row.BidLot)
                 .Include(row => row.Packages).ThenInclude(row => row.PackageLots).ThenInclude(row => row.BidLot)
                 .Include(row => row.Awards)

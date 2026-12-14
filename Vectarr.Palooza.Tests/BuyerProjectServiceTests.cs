@@ -455,7 +455,7 @@ namespace Vectarr.Palooza.Tests
         }
 
         [Fact]
-        public async Task EstimatedShippingIsSeparateOnEveryScopeAndIsNotCharged()
+        public async Task EstimatedShippingStaysSeparateAndIsChargedAtCost()
         {
             await using var db = NewDb();
             var owner = await Identity(db, "buyer-a@example.com");
@@ -541,21 +541,27 @@ namespace Vectarr.Palooza.Tests
 
             var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true });
             var created = await orders.CreateAsync(owner, seeded.ProjectId, CancellationToken.None);
-            Assert.Equal(162.50m, created.Order!.Total);
-            Assert.Equal(162.50m, created.Order.AmountDue);
+            Assert.Equal(177.50m, created.Order!.Total);
+            Assert.Equal(177.50m, created.Order.AmountDue);
+            Assert.Equal(15m, created.Order.Shipping);
+            Assert.Equal(BuyerOrderTotal.ShippingNotIncluded, created.Order.ShippingNote);
             Assert.Null(created.Order.EstimatedAllIn);
+            Assert.Equal(104m, created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).Amount);
             Assert.Equal(15m, created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).EstimatedShipping);
+            Assert.Null(created.Order.Lines.Single(line => line.BidId == lot.Bid.Id).ShippingNote);
+            Assert.Equal(58.50m, created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).Amount);
             Assert.Null(created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).EstimatedShipping);
+            Assert.Equal(BuyerOrderTotal.ShippingNotIncluded, created.Order.Lines.Single(line => line.BidId == lotB.Bid.Id).ShippingNote);
             var loaded = await orders.GetAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
             Assert.Equal(created.Order.Id, loaded.Order!.Id);
-            Assert.Equal(162.50m, loaded.Order.Total);
+            Assert.Equal(177.50m, loaded.Order.Total);
             var stranger = await Identity(db, "buyer-b@example.com");
             Assert.Equal(404, (await orders.GetAsync(stranger, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
             var disabled = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = false });
             Assert.Equal(404, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).StatusCode);
             Assert.Equal(ProjectOrderCharge.DisabledMessage, (await disabled.GetAsync(owner, seeded.ProjectId, null, CancellationToken.None)).Message);
             var charged = await orders.ChargeAsync(owner, seeded.ProjectId, created.Order.Id, CancellationToken.None);
-            Assert.Equal(162.50m, charged.Order!.Total);
+            Assert.Equal(177.50m, charged.Order!.Total);
             Assert.Equal("notCharged", charged.Order.ChargeStatus);
             Assert.Equal(ProjectPaymentStatus.AwaitingPayment, charged.Order.PaymentStatus);
         }
