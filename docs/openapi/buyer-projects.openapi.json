@@ -3,7 +3,7 @@
   "info": {
     "title": "Vectarr buyer projects",
     "version": "1.0.0",
-    "description": "A buyer posts a whole product as bid lots, then splits bidding by lot or offers a package. Live full spec: https://api.vectarr.com/openapi.json. amount on buyer responses is the buyer price. Shop name, city, and state are omitted. estimatedShipping is not included in amount or amountDue. Project orders start as awaitingPayment. The charge step does not call a card charge."
+    "description": "A buyer posts a whole product as bid lots, then splits bidding by lot or offers a package. Live full spec: https://api.vectarr.com/openapi.json. amount on buyer responses is the buyer price. Shop name, city, and state are omitted. estimatedShipping is not included in amount. amountDue adds each awarded line's quoted shipping at cost. A missing quote adds nothing and is shown as Shipping not included. Project orders start as awaitingPayment. The charge step does not call a card charge."
   },
   "servers": [{ "url": "https://api.vectarr.com" }],
   "tags": [
@@ -197,7 +197,7 @@
                 "example": {
                   "currency": "usd",
                   "lowerOption": "package",
-                  "estimatedAllInLabel": "Estimate only. estimatedShipping is not part of the price and is not added to the charged total.",
+                  "estimatedAllInLabel": "Estimate only. Shipping is not part of the part price. Quoted shipping is charged at cost on the order. A missing estimate is left out of this figure and, on the order, is not included and adds nothing to the amount due.",
                   "split": { "amount": 140.0, "estimatedShipping": 25.0, "estimatedAllIn": 165.0, "leadDays": 21, "coversAllParts": true, "supplierLabels": ["Supplier A", "Supplier B"], "uncoveredParts": [] },
                   "bestPackage": { "packageId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "bidId": "8f5c1c2e-6b4a-4f0e-9c1a-2b7e0d5a9c31", "supplierLabel": "Supplier B", "amount": 120.0, "estimatedShipping": 10.0, "estimatedAllIn": 130.0, "leadDays": 14 },
                   "lots": [],
@@ -304,7 +304,7 @@
         "summary": "The existing project order. 404 while ProjectOrders:Enabled is false, or when no order exists.",
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "responses": {
-          "200": { "description": "The order. total is the sum of prices. estimatedShipping is not included in total.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuyerProjectOrder" } } } },
+          "200": { "description": "The order. total and amountDue are buyer prices plus quoted shipping at cost. A missing quote adds nothing.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BuyerProjectOrder" } } } },
           "404": { "description": "Flag off, no order, or not this buyer's project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiMessage" } } } }
         }
       },
@@ -314,7 +314,7 @@
         "summary": "Create an order from awarded bids. 404 while ProjectOrders:Enabled is false. Does not charge a card.",
         "parameters": [{ "$ref": "#/components/parameters/Id" }],
         "responses": {
-          "201": { "description": "paymentPending, chargeStatus notCharged, total equal to the sum of awarded bid amounts." },
+          "201": { "description": "awaitingPayment, chargeStatus notCharged. total equals buyer prices plus quoted shipping at cost." },
           "200": { "description": "The same order already exists (replayed: true)." },
           "404": { "description": "Flag off, or the project is not this buyer's." },
           "409": { "description": "An order exists and the awarded set has changed." }
@@ -486,8 +486,8 @@
           "status": { "type": "string", "enum": ["submitted", "withdrawn", "awarded", "closed"] },
           "supplierLabel": { "type": "string", "description": "Supplier A, Supplier B, or You on a shop's own bid." },
           "awardedSupplier": { "allOf": [{ "$ref": "#/components/schemas/AwardedSupplier" }], "nullable": true },
-          "amount": { "type": "number", "description": "Price only. estimatedShipping is not included." },
-          "estimatedShipping": { "type": "number", "nullable": true, "description": "Shop shipping estimate. Display only. Null when omitted. Never added to amount or charged totals." },
+          "amount": { "type": "number", "description": "Buyer price only. estimatedShipping is not included in this field." },
+          "estimatedShipping": { "type": "number", "nullable": true, "description": "Shop shipping quote. Not part of amount. Charged at cost on the order. Null means not included and adds nothing to amountDue. A quoted zero is free shipping." },
           "currency": { "type": "string" },
           "leadDays": { "type": "integer" },
           "leadTimeDays": { "type": "integer", "description": "Same value as leadDays." },
@@ -514,6 +514,9 @@
           "allowSplitBidding": { "type": "boolean" },
           "offerWholePackage": { "type": "boolean" },
           "projectOrdersEnabled": { "type": "boolean" },
+          "paymentStatus": { "type": "string", "nullable": true },
+          "amountDue": { "type": "number", "nullable": true, "description": "Buyer prices plus quoted shipping at cost. A missing quote adds nothing. Null until an order exists." },
+          "hostedInvoiceUrl": { "type": "string", "nullable": true },
           "publishedAt": { "type": "string", "format": "date-time", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" },
@@ -576,7 +579,7 @@
         }
       },
       "OrderPart": { "type": "object", "required": ["id", "partNumber", "quantity"], "properties": { "id": { "type": "string", "format": "uuid" }, "partNumber": { "type": "string" }, "quantity": { "type": "integer" } } },
-      "OrderLine": { "type": "object", "required": ["bidId", "scope", "amount", "leadDays", "parts"], "properties": { "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number", "description": "Buyer price only. estimatedShipping is not included." }, "estimatedShipping": { "type": "number", "nullable": true }, "leadDays": { "type": "integer" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/OrderPart" } } } },
+      "OrderLine": { "type": "object", "required": ["bidId", "scope", "amount", "leadDays", "parts"], "properties": { "bidId": { "type": "string", "format": "uuid" }, "scope": { "type": "string" }, "supplierLabel": { "type": "string" }, "amount": { "type": "number", "description": "Buyer price only. Shipping is a separate field." }, "estimatedShipping": { "type": "number", "nullable": true, "description": "Quoted shipping at cost. Null when omitted." }, "shippingNote": { "type": "string", "nullable": true, "description": "Shipping not included when estimatedShipping is null." }, "leadDays": { "type": "integer" }, "parts": { "type": "array", "items": { "$ref": "#/components/schemas/OrderPart" } } } },
       "BuyerProjectOrder": {
         "type": "object",
         "required": ["id", "status", "chargeStatus", "currency", "total", "lines"],
@@ -586,8 +589,11 @@
           "chargeStatus": { "type": "string", "enum": ["notCharged"] },
           "chargeMessage": { "type": "string" },
           "currency": { "type": "string" },
-          "total": { "type": "number", "description": "Sum of line prices. estimatedShipping is not included and nothing is charged." },
-          "estimatedShipping": { "type": "number", "nullable": true },
+          "amountDue": { "type": "number", "description": "Same figure as total. Buyer prices plus quoted shipping at cost." },
+          "total": { "type": "number", "description": "Buyer prices plus quoted shipping at cost. A missing quote adds nothing. The charge route still does not charge a card." },
+          "shipping": { "type": "number", "description": "Quoted shipping added into total, at cost. Zero when every line omitted a quote." },
+          "shippingNote": { "type": "string", "nullable": true, "description": "Shipping not included when any line omitted a quote." },
+          "estimatedShipping": { "type": "number", "nullable": true, "description": "Sum of quotes when every line has one. Null when any line omitted shipping." },
           "estimatedAllIn": { "type": "number", "nullable": true },
           "estimatedAllInLabel": { "type": "string" },
           "replayed": { "type": "boolean" },

@@ -137,11 +137,14 @@ namespace Vectarr.Palooza.Tests
             await projects.AwardAsync(seeded.ProjectId, bid.Bid!.Id, owner, false, owner, CancellationToken.None);
             var order = await db.BuyerProjectOrders.Include(row => row.Lines).SingleAsync();
             Assert.Equal(ProjectPaymentStatus.AwaitingPayment, order.PaymentStatus);
-            Assert.Equal(104m, order.AmountDue);
+            Assert.Equal(119m, order.AmountDue);
+            Assert.Equal(119m, order.Total);
             Assert.Equal(104m, order.Lines.Single().BuyerAmount);
             Assert.Equal(80m, order.Lines.Single().ShopAmount);
             Assert.Equal(30m, order.Lines.Single().MarkupPercent);
             Assert.Equal(15m, order.Lines.Single().EstimatedShipping);
+            var viewed = await projects.GetAsync(owner, seeded.ProjectId, null, null, CancellationToken.None);
+            Assert.Equal(119m, viewed.Project!.AmountDue);
             Assert.DoesNotContain(notifier.Events, row => row.Type == ProjectPaymentStatus.StartEvent);
 
             var unconfigured = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true }, notifier, new FakeInvoices { Configured = false }, new FakeCustomer());
@@ -160,15 +163,37 @@ namespace Vectarr.Palooza.Tests
             Assert.Equal(["project_order_id", "reference"], metadata.Keys.OrderBy(key => key).ToArray());
             Assert.DoesNotContain("Secret Shop", JsonSerializer.Serialize(metadata) + request.Description);
             Assert.DoesNotContain("Denver", request.Description);
-            Assert.Equal(10400, request.AmountMinor);
+            Assert.Equal(11900, request.AmountMinor);
+            Assert.Equal(119m, draft.Order!.AmountDue);
+            Assert.Equal(119m, draft.Order.Total);
+            Assert.Equal(15m, draft.Order.Shipping);
+            Assert.Equal(15m, draft.Order.EstimatedShipping);
+            Assert.Equal(119m, draft.Order.EstimatedAllIn);
+            Assert.Null(draft.Order.ShippingNote);
+            Assert.Equal(104m, draft.Order.Lines.Single().Amount);
+            Assert.Equal(15m, draft.Order.Lines.Single().EstimatedShipping);
+            Assert.Null(draft.Order.Lines.Single().ShippingNote);
+            Assert.Equal(6, draft.Order.Lines.Single().LeadDays);
+            Assert.Equal(
+                [("Vectarr project " + reference + " part", 10400L), ("Shipping", 1500L)],
+                request.Lines.Select(line => (line.Description, line.AmountMinor)).ToArray());
+            Assert.Equal(request.AmountMinor, request.Lines.Sum(line => line.AmountMinor));
+            var invoiceText = JsonSerializer.Serialize(request.Lines);
+            Assert.DoesNotContain("Secret Shop", invoiceText);
+            Assert.DoesNotContain("Denver", invoiceText);
+            Assert.DoesNotContain("markup", invoiceText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("8000", invoiceText);
 
             var sent = await orders.FinalizeInvoiceAsync(true, seeded.ProjectId, order.PublicId, CancellationToken.None);
             Assert.Equal(1, invoices.Sends);
             Assert.Equal("https://pay.example/hosted", sent.Order!.HostedInvoiceUrl);
             Assert.DoesNotContain(notifier.Events, row => row.Type == ProjectPaymentStatus.StartEvent);
 
-            Assert.Equal(403, (await orders.MarkPaidAsync(owner, false, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 104m }, CancellationToken.None)).StatusCode);
-            var paid = await orders.MarkPaidAsync(owner, true, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 104m }, CancellationToken.None);
+            Assert.Equal(403, (await orders.MarkPaidAsync(owner, false, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 119m }, CancellationToken.None)).StatusCode);
+            await orders.ApplyInvoiceEventAsync("evt_short", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), reference, 10400, CancellationToken.None);
+            Assert.Equal(ProjectPaymentStatus.AwaitingPayment, (await db.BuyerProjectOrders.SingleAsync()).PaymentStatus);
+            Assert.Equal(400, (await orders.MarkPaidAsync(owner, true, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 104m }, CancellationToken.None)).StatusCode);
+            var paid = await orders.MarkPaidAsync(owner, true, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 119m }, CancellationToken.None);
             Assert.Equal(ProjectPaymentStatus.Paid, paid.Order!.PaymentStatus);
             Assert.Equal(1, invoices.OutOfBand);
             var starts = notifier.Events.Where(row => row.Type == ProjectPaymentStatus.StartEvent).ToList();
@@ -176,14 +201,152 @@ namespace Vectarr.Palooza.Tests
             Assert.Contains("\"amount\":80", starts[0].Json);
             Assert.DoesNotContain("\"amount\":104", starts[0].Json);
             Assert.DoesNotContain("markup", starts[0].Json, StringComparison.OrdinalIgnoreCase);
-            var repeat = await orders.MarkPaidAsync(owner, true, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 104m }, CancellationToken.None);
+            var repeat = await orders.MarkPaidAsync(owner, true, seeded.ProjectId, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-9", Amount = 119m }, CancellationToken.None);
             Assert.True(repeat.Order!.Replayed);
             Assert.Single(notifier.Events.Where(row => row.Type == ProjectPaymentStatus.StartEvent));
 
-            await orders.ApplyInvoiceEventAsync("evt_1", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), (await db.BuyerProjects.SingleAsync()).ReferenceNumber, 10400, CancellationToken.None);
-            await orders.ApplyInvoiceEventAsync("evt_1", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), (await db.BuyerProjects.SingleAsync()).ReferenceNumber, 10400, CancellationToken.None);
+            await orders.ApplyInvoiceEventAsync("evt_1", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), reference, 11900, CancellationToken.None);
+            await orders.ApplyInvoiceEventAsync("evt_1", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), reference, 11900, CancellationToken.None);
             Assert.Single(notifier.Events.Where(row => row.Type == ProjectPaymentStatus.StartEvent));
             Assert.Equal(1, await db.ProcessedStripeEvents.CountAsync(row => row.EventId == "evt_1"));
+        }
+
+        [Fact]
+        public async Task NullShippingAddsNothingAndIsShownAsNotIncluded()
+        {
+            await using var db = NewDb();
+            var owner = await Identity(db, "buyer-a@example.com");
+            var seeded = await Seed(db, owner);
+            var notifier = new RecordingNotifier();
+            var invoices = new FakeInvoices();
+            var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true }, notifier, invoices, new FakeCustomer());
+            var projects = new BuyerProjectService(db, notifier, new ProjectOrderOptions { Enabled = true }, new BuyerMarkupOptions { Percent = 30m }, orders);
+            var shop = await Shop(db, "Secret Shop", "hidden-shop@example.com", "555-0199");
+            var bid = await projects.SubmitBidAsync(shop, seeded.ProjectId, new BuyerProjectBidRequest
+            {
+                Scope = "part",
+                PartId = seeded.PartA1,
+                Amount = 80m,
+                LeadDays = 6
+            }, CancellationToken.None);
+            await projects.AwardAsync(seeded.ProjectId, bid.Bid!.Id, owner, false, owner, CancellationToken.None);
+
+            var order = await db.BuyerProjectOrders.Include(row => row.Lines).SingleAsync();
+            Assert.Equal(104m, order.AmountDue);
+            Assert.Equal(104m, order.Lines.Single().BuyerAmount);
+            Assert.Null(order.Lines.Single().EstimatedShipping);
+            Assert.Equal(104m, (await projects.GetAsync(owner, seeded.ProjectId, null, null, CancellationToken.None)).Project!.AmountDue);
+
+            var draft = await orders.CreateDraftInvoiceAsync(true, seeded.ProjectId, order.PublicId, CancellationToken.None);
+            Assert.Equal(104m, draft.Order!.AmountDue);
+            Assert.Equal(0m, draft.Order.Shipping);
+            Assert.Null(draft.Order.EstimatedShipping);
+            Assert.Null(draft.Order.EstimatedAllIn);
+            Assert.Equal(BuyerOrderTotal.ShippingNotIncluded, draft.Order.ShippingNote);
+            Assert.Equal(104m, draft.Order.Lines.Single().Amount);
+            Assert.Null(draft.Order.Lines.Single().EstimatedShipping);
+            Assert.Equal(BuyerOrderTotal.ShippingNotIncluded, draft.Order.Lines.Single().ShippingNote);
+            var request = invoices.Drafts.Single();
+            var reference = (await db.BuyerProjects.SingleAsync()).ReferenceNumber;
+            Assert.Equal(10400, request.AmountMinor);
+            Assert.Equal(
+                [("Vectarr project " + reference + " part", 10400L), (BuyerOrderTotal.ShippingNotIncluded, 0L)],
+                request.Lines.Select(line => (line.Description, line.AmountMinor)).ToArray());
+            Assert.DoesNotContain("Secret Shop", JsonSerializer.Serialize(request.Lines));
+            Assert.DoesNotContain("markup", JsonSerializer.Serialize(draft.Order), StringComparison.OrdinalIgnoreCase);
+
+            await orders.ApplyInvoiceEventAsync("evt_high", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), reference, 11900, CancellationToken.None);
+            Assert.Equal(ProjectPaymentStatus.AwaitingPayment, (await db.BuyerProjectOrders.SingleAsync()).PaymentStatus);
+            Assert.DoesNotContain(notifier.Events, row => row.Type == ProjectPaymentStatus.StartEvent);
+
+            await orders.ApplyInvoiceEventAsync("evt_match", BuyerProjectOrderService.InvoicePaid, order.PublicId.ToString("D"), reference, 10400, CancellationToken.None);
+            Assert.Equal(ProjectPaymentStatus.Paid, (await db.BuyerProjectOrders.SingleAsync()).PaymentStatus);
+            var starts = notifier.Events.Where(row => row.Type == ProjectPaymentStatus.StartEvent).ToList();
+            Assert.Single(starts);
+            Assert.Contains("\"amount\":80", starts[0].Json);
+            Assert.DoesNotContain("\"amount\":104", starts[0].Json);
+        }
+
+        [Fact]
+        public async Task MultiLineOrderAddsEachQuotedShippingAmountAtCost()
+        {
+            await using var db = NewDb();
+            var owner = await Identity(db, "buyer-a@example.com");
+            var lotA = await SubmitNamedLot(db, owner, "LOT-A", "BRK-001");
+            var lotB = await SubmitNamedLot(db, owner, "LOT-B", "BRK-002");
+            var notifier = new RecordingNotifier();
+            var invoices = new FakeInvoices();
+            var orders = new BuyerProjectOrderService(db, new ProjectOrderOptions { Enabled = true }, notifier, invoices, new FakeCustomer());
+            var projects = new BuyerProjectService(db, notifier, new ProjectOrderOptions { Enabled = true }, new BuyerMarkupOptions { Percent = 30m }, orders);
+            var created = await projects.CreateAsync(owner, new BuyerProjectCreateRequest
+            {
+                Name = "Example assembly",
+                ClientReference = "PRJ-2",
+                AllowSplitBidding = true,
+                Currency = "usd",
+                LotIds = [lotA.Id, lotB.Id]
+            }, CancellationToken.None);
+            await projects.SetPublishedAsync(created.Project!.Id, true, CancellationToken.None);
+            var shop = await Shop(db, "Secret Shop", "hidden-shop@example.com", "555-0199");
+            var bidA = await projects.SubmitBidAsync(shop, created.Project.Id, new BuyerProjectBidRequest
+            {
+                Scope = "lot",
+                LotId = lotA.Id,
+                PartIds = [lotA.Parts[0].Id],
+                Amount = 80m,
+                EstimatedShipping = 15m,
+                LeadDays = 6
+            }, CancellationToken.None);
+            var bidB = await projects.SubmitBidAsync(shop, created.Project.Id, new BuyerProjectBidRequest
+            {
+                Scope = "lot",
+                LotId = lotB.Id,
+                PartIds = [lotB.Parts[0].Id],
+                Amount = 45m,
+                EstimatedShipping = 10m,
+                LeadDays = 4
+            }, CancellationToken.None);
+            await projects.AwardAsync(created.Project.Id, bidA.Bid!.Id, owner, false, owner, CancellationToken.None);
+            await projects.AwardAsync(created.Project.Id, bidB.Bid!.Id, owner, false, owner, CancellationToken.None);
+
+            var order = await db.BuyerProjectOrders.Include(row => row.Lines).SingleAsync();
+            Assert.Equal(187.50m, order.AmountDue);
+            Assert.Equal(187.50m, order.Total);
+            Assert.Equal(104m, order.Lines.Single(line => line.BidPublicId == bidA.Bid.Id).BuyerAmount);
+            Assert.Equal(15m, order.Lines.Single(line => line.BidPublicId == bidA.Bid.Id).EstimatedShipping);
+            Assert.Equal(58.50m, order.Lines.Single(line => line.BidPublicId == bidB.Bid.Id).BuyerAmount);
+            Assert.Equal(10m, order.Lines.Single(line => line.BidPublicId == bidB.Bid.Id).EstimatedShipping);
+            Assert.Equal(80m, order.Lines.Single(line => line.BidPublicId == bidA.Bid.Id).ShopAmount);
+            Assert.Equal(45m, order.Lines.Single(line => line.BidPublicId == bidB.Bid.Id).ShopAmount);
+            Assert.Equal(187.50m, (await projects.GetAsync(owner, created.Project.Id, null, null, CancellationToken.None)).Project!.AmountDue);
+
+            var draft = await orders.CreateDraftInvoiceAsync(true, created.Project.Id, order.PublicId, CancellationToken.None);
+            Assert.Equal(187.50m, draft.Order!.AmountDue);
+            Assert.Equal(25m, draft.Order.Shipping);
+            Assert.Equal(25m, draft.Order.EstimatedShipping);
+            Assert.Equal(187.50m, draft.Order.EstimatedAllIn);
+            Assert.Null(draft.Order.ShippingNote);
+            Assert.Equal(104m, draft.Order.Lines.Single(line => line.BidId == bidA.Bid.Id).Amount);
+            Assert.Equal(58.50m, draft.Order.Lines.Single(line => line.BidId == bidB.Bid.Id).Amount);
+            Assert.Null(draft.Order.Lines.Single(line => line.BidId == bidA.Bid.Id).ShippingNote);
+            var request = invoices.Drafts.Single();
+            var reference = (await db.BuyerProjects.SingleAsync()).ReferenceNumber;
+            Assert.Equal(18750, request.AmountMinor);
+            Assert.Equal(18750, request.Lines.Sum(line => line.AmountMinor));
+            Assert.Equal(4, request.Lines.Count);
+            Assert.Contains(request.Lines, line => line.Description == "Shipping" && line.AmountMinor == 1500);
+            Assert.Contains(request.Lines, line => line.Description == "Shipping" && line.AmountMinor == 1000);
+            Assert.Contains(request.Lines, line => line.AmountMinor == 10400);
+            Assert.Contains(request.Lines, line => line.AmountMinor == 5850);
+            var invoiceText = JsonSerializer.Serialize(request.Lines) + JsonSerializer.Serialize(draft.Order);
+            Assert.DoesNotContain("Secret Shop", invoiceText);
+            Assert.DoesNotContain("Denver", invoiceText);
+            Assert.DoesNotContain("markup", invoiceText, StringComparison.OrdinalIgnoreCase);
+
+            Assert.Equal(400, (await orders.MarkPaidAsync(owner, true, created.Project.Id, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-2", Amount = 162.50m }, CancellationToken.None)).StatusCode);
+            var paid = await orders.MarkPaidAsync(owner, true, created.Project.Id, order.PublicId, new BuyerProjectMarkPaidRequest { Method = "wire", Reference = "W-2", Amount = 187.50m }, CancellationToken.None);
+            Assert.Equal(ProjectPaymentStatus.Paid, paid.Order!.PaymentStatus);
+            Assert.Equal(187.50m, paid.Order.AmountDue);
         }
 
         private static string RepoFile(string relative)
@@ -222,6 +385,22 @@ namespace Vectarr.Palooza.Tests
                   "process": "CNC",
                   "shipTo": { "city": "Austin", "state": "TX", "postalCode": "78702", "country": "US" },
                   "parts": [ { "partNumber": "BRK-001", "partName": "Bracket", "quantity": 4, "material": "6061-T6", "process": "CNC" } ]
+                }
+                """;
+            var created = await new BidLotService(db, new MemoryFileStore(), NullLogger<BidLotService>.Instance)
+                .SubmitAsync(new BidLotSubmitRequest { OwnerIdentityId = owner, ManifestText = json, ManifestFormat = "json", Route = "POST /api/bid-lots" }, CancellationToken.None);
+            return created.Bulk!.Lots[0];
+        }
+
+        private static async Task<BidLotBuyerModel> SubmitNamedLot(VectarrPostgresDBContext db, int owner, string reference, string partNumber)
+        {
+            var json = $$"""
+                {
+                  "clientReference": "{{reference}}",
+                  "name": "{{reference}}",
+                  "process": "CNC",
+                  "shipTo": { "city": "Austin", "state": "TX", "postalCode": "78702", "country": "US" },
+                  "parts": [ { "partNumber": "{{partNumber}}", "partName": "Bracket", "quantity": 4, "material": "6061-T6", "process": "CNC" } ]
                 }
                 """;
             var created = await new BidLotService(db, new MemoryFileStore(), NullLogger<BidLotService>.Instance)

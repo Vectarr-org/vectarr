@@ -1,10 +1,18 @@
 namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 {
+    public sealed class ProjectInvoiceLine
+    {
+        public string Description { get; init; } = "";
+        public long AmountMinor { get; init; }
+    }
+
     public sealed class ProjectInvoiceDraftRequest
     {
         public string CustomerId { get; init; } = "";
         public string Description { get; init; } = "";
+        /// <summary>Sum of <see cref="Lines"/> in minor units. Part prices and shipping are separate lines.</summary>
         public long AmountMinor { get; init; }
+        public IReadOnlyList<ProjectInvoiceLine> Lines { get; init; } = [];
         public string Currency { get; init; } = "usd";
         public string ProjectOrderId { get; init; } = "";
         public string Reference { get; init; } = "";

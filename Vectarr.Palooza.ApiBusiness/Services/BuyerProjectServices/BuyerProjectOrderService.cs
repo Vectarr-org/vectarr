@@ -215,12 +215,15 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             var customerId = await _customers.GetOrCreateAsync(buyer.Id, buyer.EmailAddress, name, cancellationToken);
             var days = _stripe == null || _stripe.GetConfig().InvoiceDaysUntilDue < 1 ? 14 : _stripe.GetConfig().InvoiceDaysUntilDue;
             var methods = _stripe?.GetConfig().InvoicePaymentMethodTypes ?? ["card", "us_bank_transfer"];
+            ApplyDue(order);
             var description = InvoiceDescription(project.ReferenceNumber);
+            var invoiceLines = InvoiceLines(order, project.ReferenceNumber);
             var draft = await _invoices.CreateDraftAsync(new ProjectInvoiceDraftRequest
             {
                 CustomerId = customerId,
                 Description = description,
                 AmountMinor = StripeGateway.ToMinorUnits(order.AmountDue),
+                Lines = invoiceLines,
                 Currency = order.Currency,
                 ProjectOrderId = order.PublicId.ToString("D"),
                 Reference = project.ReferenceNumber,
@@ -305,6 +308,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 return Problem(400, "Method and reference are required.");
             }
 
+            ApplyDue(order);
             if (request.Amount == null || request.Amount != order.AmountDue)
             {
                 return Problem(400, "Amount must equal the amount due.");
@@ -389,6 +393,16 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
 
             if (eventType == InvoicePaid && order!.PaymentStatus == ProjectPaymentStatus.AwaitingPayment)
             {
+                ApplyDue(order);
+                var dueMinor = StripeGateway.ToMinorUnits(order.AmountDue);
+                if (amountPaidMinor.HasValue && amountPaidMinor.Value != dueMinor)
+                {
+                    order.PaymentFailureNote = "The invoice payment did not match the amount due.";
+                    order.LastModified = DateTime.UtcNow;
+                    await _db.SaveChangesAsync(cancellationToken);
+                    return;
+                }
+
                 var amount = amountPaidMinor.HasValue ? StripeGateway.FromMinorUnits(amountPaidMinor.Value) : order.AmountDue;
                 await EnterPaidAsync(order, project!, "stripe", order.StripeInvoiceId ?? eventId, amount, null, cancellationToken);
                 return;
@@ -515,9 +529,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 order.Lines.Add(line);
             }
 
-            var due = order.Lines.Sum(row => row.BuyerAmount);
-            order.AmountDue = due;
-            order.Total = due;
+            ApplyDue(order);
             order.Currency = project.Currency;
             order.Status = ProjectPaymentStatus.AwaitingPayment;
             order.PaymentStatus = ProjectPaymentStatus.AwaitingPayment;
@@ -567,9 +579,50 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
             return order == null ? (project, null, Missing()) : (project, order, null);
         }
 
+        private static void ApplyDue(BuyerProjectOrder order)
+        {
+            var due = BuyerOrderTotal.Sum(ActiveLines(order).Select(row => (row.BuyerAmount, row.EstimatedShipping)));
+            order.AmountDue = due;
+            order.Total = due;
+        }
+
+        private static IEnumerable<BuyerProjectOrderLine> ActiveLines(BuyerProjectOrder order)
+        {
+            return order.Lines.Where(row => !row.IsRemoved);
+        }
+
+        /// <summary>
+        /// One part line at the buyer price, then one shipping line at cost.
+        /// A missing quote is a zero line labeled as not included. Shop names and the markup are not used.
+        /// </summary>
+        public static IReadOnlyList<ProjectInvoiceLine> InvoiceLines(BuyerProjectOrder order, string reference)
+        {
+            var lines = new List<ProjectInvoiceLine>();
+            foreach (var line in ActiveLines(order).OrderBy(row => ScopeRank(row.Scope)).ThenBy(row => row.BidPublicId))
+            {
+                lines.Add(new ProjectInvoiceLine
+                {
+                    Description = InvoiceDescription(reference) + " " + line.Scope,
+                    AmountMinor = StripeGateway.ToMinorUnits(line.BuyerAmount)
+                });
+                var quoted = line.EstimatedShipping;
+                lines.Add(new ProjectInvoiceLine
+                {
+                    Description = quoted.HasValue ? "Shipping" : BuyerOrderTotal.ShippingNotIncluded,
+                    AmountMinor = StripeGateway.ToMinorUnits(BuyerOrderTotal.Charge(quoted))
+                });
+            }
+
+            return lines;
+        }
+
         private static BuyerProjectOrderModel Map(BuyerProjectOrder order, bool replayed)
         {
-            var shipping = ProjectShippingEstimate.Sum(order.Lines.Select(row => row.EstimatedShipping));
+            var lines = ActiveLines(order).ToList();
+            var partTotal = lines.Sum(row => row.BuyerAmount);
+            var quotedShipping = ProjectShippingEstimate.Sum(lines.Select(row => row.EstimatedShipping));
+            var chargedShipping = lines.Sum(row => BuyerOrderTotal.Charge(row.EstimatedShipping));
+            var due = partTotal + chargedShipping;
             return new BuyerProjectOrderModel
             {
                 Id = order.PublicId,
@@ -582,15 +635,17 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                 ChargeStatus = order.ChargeStatus,
                 ChargeMessage = order.ChargeMessage,
                 Currency = order.Currency,
-                AmountDue = order.AmountDue,
+                AmountDue = due,
                 HostedInvoiceUrl = order.HostedInvoiceUrl,
-                Total = order.Total,
-                EstimatedShipping = shipping,
-                EstimatedAllIn = ProjectShippingEstimate.AllIn(order.AmountDue, shipping),
+                Total = due,
+                Shipping = chargedShipping,
+                ShippingNote = BuyerOrderTotal.NoteFor(lines.Select(row => row.EstimatedShipping)),
+                EstimatedShipping = quotedShipping,
+                EstimatedAllIn = ProjectShippingEstimate.AllIn(partTotal, quotedShipping),
                 EstimatedAllInLabel = ProjectShippingEstimate.AllInLabel,
                 Replayed = replayed,
                 CreatedAt = order.CreatedDate.Kind == DateTimeKind.Utc ? order.CreatedDate : DateTime.SpecifyKind(order.CreatedDate, DateTimeKind.Utc),
-                Lines = order.Lines
+                Lines = lines
                     .OrderBy(row => ScopeRank(row.Scope))
                     .ThenBy(row => row.BidPublicId)
                     .Select(row => new BuyerProjectOrderLineModel
@@ -600,6 +655,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BuyerProjectServices
                         SupplierLabel = row.SupplierLabel,
                         Amount = row.BuyerAmount,
                         EstimatedShipping = row.EstimatedShipping,
+                        ShippingNote = BuyerOrderTotal.Note(row.EstimatedShipping),
                         LeadDays = row.LeadDays,
                         Parts = row.Parts
                             .OrderBy(part => part.PartNumber)

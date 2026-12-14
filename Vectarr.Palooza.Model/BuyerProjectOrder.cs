@@ -24,7 +24,7 @@ namespace Vectarr.Palooza.Model
         public string ChargeStatus { get; set; } = "notCharged";
         public string ChargeMessage { get; set; } = "";
         public string Currency { get; set; } = "usd";
-        /// <summary>Sum of buyer prices for the awarded parts. Estimated shipping is not included.</summary>
+        /// <summary>Buyer prices plus each line's quoted shipping at cost. A missing quote adds nothing.</summary>
         public decimal AmountDue { get; set; }
         public decimal Total { get; set; }
         public string? StripeInvoiceId { get; set; }

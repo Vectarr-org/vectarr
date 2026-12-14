@@ -48,13 +48,13 @@ namespace Vectarr.Palooza.Classes.Projects
     }
 
     /// <summary>
-    /// Vendor shipping is a separate estimate. It is never folded into the price
-    /// and never added to a charged total. A missing estimate stays null rather than becoming zero.
+    /// Vendor shipping stays off the part price. The comparison figure adds it only when every chosen bid quoted it.
+    /// A missing quote stays null on that figure. <see cref="BuyerOrderTotal"/> charges each quote at cost on the order.
     /// </summary>
     public static class ProjectShippingEstimate
     {
         public const string AllInLabel =
-            "Estimate only. estimatedShipping is not part of the price and is not added to the charged total.";
+            "Estimate only. Shipping is not part of the part price. Quoted shipping is charged at cost on the order. A missing estimate is left out of this figure and, on the order, is not included and adds nothing to the amount due.";
 
         public static decimal? AllIn(decimal price, decimal? estimatedShipping)
         {
@@ -77,6 +77,56 @@ namespace Vectarr.Palooza.Classes.Projects
             }
 
             return any ? total : null;
+        }
+    }
+
+    /// <summary>
+    /// What the buyer owes for awarded work. The part price is already the marked-up buyer price.
+    /// Quoted shipping is added at cost and is never marked up. A null quote is not a price:
+    /// the response keeps it null, <see cref="ShippingNotIncluded"/> says so, and the line adds nothing.
+    /// A quoted zero is free shipping and is included. Taxes and tariffs are not inputs.
+    /// </summary>
+    public static class BuyerOrderTotal
+    {
+        public const string ShippingNotIncluded = "Shipping not included";
+
+        public static decimal Charge(decimal? estimatedShipping)
+        {
+            return estimatedShipping ?? 0m;
+        }
+
+        public static decimal Line(decimal buyerPrice, decimal? estimatedShipping)
+        {
+            return buyerPrice + Charge(estimatedShipping);
+        }
+
+        public static decimal Sum(IEnumerable<(decimal BuyerPrice, decimal? EstimatedShipping)> lines)
+        {
+            decimal total = 0m;
+            foreach (var line in lines)
+            {
+                total += Line(line.BuyerPrice, line.EstimatedShipping);
+            }
+
+            return total;
+        }
+
+        public static string? Note(decimal? estimatedShipping)
+        {
+            return estimatedShipping.HasValue ? null : ShippingNotIncluded;
+        }
+
+        public static string? NoteFor(IEnumerable<decimal?> estimatedShipping)
+        {
+            foreach (var quote in estimatedShipping)
+            {
+                if (!quote.HasValue)
+                {
+                    return ShippingNotIncluded;
+                }
+            }
+
+            return null;
         }
     }
 

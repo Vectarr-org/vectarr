@@ -7,7 +7,7 @@ namespace Vectarr.Palooza.Model
     /// <see cref="Amount"/> is the price the shop submitted.
     /// <see cref="BuyerAmount"/> is the price buyers, orders, and webhooks show.
     /// <see cref="MarkupPercent"/> is the percent used to compute <see cref="BuyerAmount"/> and is not sent to buyers.
-    /// EstimatedShipping is a nullable display estimate and is never added to either price.
+    /// EstimatedShipping is not part of either price. The order charges a quote at cost and treats null as not included.
     /// </summary>
     [Table("Quote.BuyerProjectBids")]
     public class BuyerProjectBid : BaseModel

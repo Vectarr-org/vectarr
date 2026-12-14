@@ -186,8 +186,12 @@ namespace Vectarr.Palooza.Classes.Projects
         public Guid BidId { get; set; }
         public string Scope { get; set; } = "";
         public string SupplierLabel { get; set; } = "";
+        /// <summary>Buyer price for the awarded work. Quoted shipping is not included in this field.</summary>
         public decimal Amount { get; set; }
+        /// <summary>Quoted shipping at cost. Null when the shop omitted it. Not marked up.</summary>
         public decimal? EstimatedShipping { get; set; }
+        /// <summary><see cref="BuyerOrderTotal.ShippingNotIncluded"/> when <see cref="EstimatedShipping"/> is null.</summary>
+        public string? ShippingNote { get; set; }
         public int LeadDays { get; set; }
         public List<BuyerProjectOrderPartModel> Parts { get; set; } = [];
     }
@@ -204,9 +208,16 @@ namespace Vectarr.Palooza.Classes.Projects
         public string ChargeStatus { get; set; } = ProjectOrderCharge.NotCharged;
         public string ChargeMessage { get; set; } = "";
         public string Currency { get; set; } = "usd";
+        /// <summary>Buyer prices plus quoted shipping at cost. A missing quote adds nothing.</summary>
         public decimal AmountDue { get; set; }
         public string? HostedInvoiceUrl { get; set; }
+        /// <summary>Same figure as <see cref="AmountDue"/>.</summary>
         public decimal Total { get; set; }
+        /// <summary>Quoted shipping added into <see cref="AmountDue"/>. Zero when every quote was omitted.</summary>
+        public decimal Shipping { get; set; }
+        /// <summary><see cref="BuyerOrderTotal.ShippingNotIncluded"/> when any line omitted a quote.</summary>
+        public string? ShippingNote { get; set; }
+        /// <summary>Sum of quotes when every line has one. Null when any line omitted shipping.</summary>
         public decimal? EstimatedShipping { get; set; }
         public decimal? EstimatedAllIn { get; set; }
         public string EstimatedAllInLabel { get; set; } = ProjectShippingEstimate.AllInLabel;

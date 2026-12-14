@@ -18,11 +18,11 @@ namespace Vectarr.Palooza.Model
         public decimal ShopAmount { get; set; }
         /// <summary>Percent stored when the buyer price was computed. Not shown to the buyer.</summary>
         public decimal MarkupPercent { get; set; }
-        /// <summary>Buyer price for this line. Estimated shipping is not included.</summary>
+        /// <summary>Buyer price for this line. Estimated shipping is not included in this field.</summary>
         public decimal BuyerAmount { get; set; }
         /// <summary>Same value as <see cref="BuyerAmount"/>. Buyer responses read this.</summary>
         public decimal Amount { get; set; }
-        /// <summary>Copied from the bid for display. Not included in the order total.</summary>
+        /// <summary>Quoted shipping, charged at cost on the order and never marked up. Null means not included.</summary>
         public decimal? EstimatedShipping { get; set; }
         public int LeadDays { get; set; }
         public virtual ICollection<BuyerProjectOrderLinePart> Parts { get; set; } = new List<BuyerProjectOrderLinePart>();

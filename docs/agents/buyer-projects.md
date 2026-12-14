@@ -2,7 +2,7 @@
 
 A project is one product: the buyer's bid lots and parts, grouped so a shop can bid a lot, a part, or the whole package. Base URL: `https://api.vectarr.com`.
 
-This does not change instant-quote checkout, `dueToday`, `Bid.Shipping`, or rate cards. A shop submits a price. The buyer, comparison, orders, and buyer webhooks show the buyer price for that bid. `estimatedShipping` is copied through unchanged and is not part of the buyer price. The shop reads back the price it submitted. The supplier's name, city, and state are not on buyer responses. The label stays `Supplier A`, `Supplier B`, and so on.
+This does not change instant-quote checkout, `dueToday`, `Bid.Shipping`, or rate cards. A shop submits a price. The buyer, comparison, orders, and buyer webhooks show the buyer price for that bid. `estimatedShipping` is copied through unchanged and is not part of the buyer price. On an order it is charged at cost. The shop reads back the price it submitted. The supplier's name, city, and state are not on buyer responses. The label stays `Supplier A`, `Supplier B`, and so on.
 
 The live OpenAPI document is `GET /openapi.json` on the API host. A subset with examples is `docs/openapi/buyer-projects.openapi.json`.
 
@@ -129,7 +129,7 @@ Package. Do not send `partIds`. The server snapshots every current part. A break
 }
 ```
 
-Amount is the price only. `estimatedShipping` is optional, the same kind of amount, and is omitted when the shop has no estimate. It is never added to `amount`. Some shops ship the goods themselves, so a buyer must not treat a missing estimate as zero or fold it into the price. Lead days are 0 to 3650. A second submitted bid from the same shop on the same part, lot, or package is 409 until they `POST /api/shop/projects/{id}/bids/{bidId}/withdraw`.
+Amount is the price only. `estimatedShipping` is optional, the same kind of amount, and is omitted when the shop has no estimate. It is never added to `amount`. Lead days are 0 to 3650. A missing quote stays null on the bid. On the order that null adds nothing to `amountDue` and is shown as `Shipping not included`. A quoted zero is free shipping and is included. Do not fold a missing quote into the part price. A second submitted bid from the same shop on the same part, lot, or package is 409 until they `POST /api/shop/projects/{id}/bids/{bidId}/withdraw`.
 
 The shop response shows that shop's bids only, with `supplierLabel: "You"`. Other shops' prices are not included.
 
@@ -181,7 +181,7 @@ An admin `GET /api/admin/projects/{id}` uses the same shape and fills `awardedSu
 
 For each lot that allows split bidding, the best choice is the lowest submitted amount, then the bid that covers more parts, then the shorter lead time, then the bid id. A part-by-part total competes with lot bids. When price and coverage are equal, one lot bid wins over a mix of part bids. Lots with split bidding off are listed and their parts count as uncovered.
 
-`split.amount` is the sum of those prices. `split.estimatedShipping` is the sum of the chosen estimates, or null when any chosen bid omitted shipping. `split.estimatedAllIn` is `amount + estimatedShipping` when both exist, and null otherwise. `estimatedAllInLabel` says the sum is an estimate and is not charged. `split.leadDays` is the longest chosen lead time. The winning bid is chosen on price, not on the all-in estimate. `split.coversAllParts` is false when any part is uncovered. Uncovered parts are listed. They are not given a price.
+`split.amount` is the sum of those prices. `split.estimatedShipping` is the sum of the chosen estimates, or null when any chosen bid omitted shipping. `split.estimatedAllIn` is `amount + estimatedShipping` when both exist, and null otherwise. `estimatedAllInLabel` says quoted shipping is charged at cost on the order, and that a missing estimate is left out of this figure. `split.leadDays` is the longest chosen lead time. The winning bid is chosen on price, not on the all-in estimate. `split.coversAllParts` is false when any part is uncovered. Uncovered parts are listed. They are not given a price.
 
 A package bid is the best for that package only when it covers every part currently in the package. A bid placed before a part was added does not count as complete.
 
@@ -209,11 +209,11 @@ While the flag is off, `POST /api/projects/{id}/orders` and `POST /api/projects/
 
 Shop bid, award, and decline events go out on the existing buyer webhook dispatcher as `project.bid_received`, `project.awarded`, and `project.bid_declined`. Each event has the supplier label, the buyer price, `estimatedShipping`, and `leadTimeDays`. It does not include the shop name, city, or state. The shop is not notified by those events.
 
-Award writes one order with `paymentStatus: awaitingPayment`. `amountDue` and `total` are the sum of the buyer prices only. `estimatedShipping` is display-only and is not included. A shop start notice, `project.authorized_to_start`, is sent once when the order becomes `paid`, and not before. A second confirmation does not send it again.
+Award writes one order with `paymentStatus: awaitingPayment`. `amountDue` and `total` are the buyer prices plus each awarded line's quoted shipping at cost. A line whose buyer price is $104 and whose shipping quote is $15 is $119 due. `amount` on the line stays the buyer price. `estimatedShipping` and lead time stay separate. `shipping` is the shipping added into the due amount. When any line omitted a quote, `shippingNote` is `Shipping not included`, that line's `estimatedShipping` stays null, and the line adds nothing. A quoted zero is included as free shipping. The Stripe invoice has one part line per awarded bid and one shipping line per bid. Mark-paid and `invoice.paid` accept only `amountDue`. A shop start notice, `project.authorized_to_start`, is sent once when the order becomes `paid`, and not before. That notice still carries the shop's own price. A second confirmation does not send it again.
 
 An admin creates a draft Stripe invoice with `POST /api/admin/projects/{id}/orders/{orderId}/invoice`. The description is `Vectarr project {referenceNumber}`. Stripe metadata is only `project_order_id` and `reference`. Nothing is sent until `POST /api/admin/projects/{id}/orders/{orderId}/invoice/send`, which stores `hostedInvoiceUrl`. If Stripe is not configured, the order still exists and invoice creation returns `Payments are not configured.` A wire payment is `POST /api/admin/projects/{id}/orders/{orderId}/mark-paid` with method, reference, and amount. A non-admin is 403. `POST /api/admin/projects/{id}/orders/{orderId}/status` moves a paid order to `inProduction` and then `shipped`, or cancels an unpaid or paid order. The buyer reads `paymentStatus`, `amountDue`, and `hostedInvoiceUrl` on the project and on the order. `charge` still does not charge a card.
 
-While project orders are enabled, create returns the order from the awarded bids. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409. Shipping is not charged.
+While project orders are enabled, create returns the order from the awarded bids. A second create with the same awards returns the same order with `replayed: true`. A different award set is 409. Quoted shipping is included in `amountDue` at cost. The charge route still does not charge a card.
 
 `charge` sets `chargeStatus` to `notCharged` and does not call a payment provider. `chargeMessage` says nothing was charged. This path does not use instant-quote checkout.
 
@@ -224,16 +224,19 @@ While project orders are enabled, create returns the order from the awarded bids
   "chargeStatus": "notCharged",
   "chargeMessage": "No payment provider is connected for project orders. Nothing was charged. Instant-quote checkout, dueToday, and Bid.Shipping are not used.",
   "currency": "usd",
-  "total": 125.00,
+  "amountDue": 119.00,
+  "total": 119.00,
+  "shipping": 15.00,
+  "estimatedShipping": 15.00,
   "replayed": false,
   "lines": [
     {
       "bidId": "...",
-      "scope": "lot",
+      "scope": "part",
       "supplierLabel": "Supplier A",
-      "awardedSupplier": { "name": "Example shop", "city": "Denver", "state": "CO" },
-      "amount": 80.00,
-      "leadDays": 8,
+      "amount": 104.00,
+      "estimatedShipping": 15.00,
+      "leadDays": 6,
       "parts": [{ "id": "...", "partNumber": "BRK-001", "quantity": 4 }]
     }
   ]
