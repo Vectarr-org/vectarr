@@ -258,7 +258,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             pageSize = pageSize < 1 ? 25 : Math.Min(pageSize, 100);
             var lots = await WithChildren(Owned(ownerIdentityId)).OrderByDescending(lot => lot.LastModified).ToListAsync(cancellationToken);
             var newest = lots.Count == 0 ? (DateTime?)null : lots.Max(BidLotMapper.UpdatedAt);
-            var etag = BidLotEtag.FormatList(newest);
+            var etag = BidLotEtag.FormatList(newest, lots.Count);
             if (BidLotEtag.IsNotModified(ifNoneMatch, etag, null, newest ?? DateTime.MinValue)
                 || (updatedSince.HasValue && (newest == null || newest <= SpecifyUtc(updatedSince.Value))))
             {
@@ -832,7 +832,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
             {
                 PublicId = Guid.NewGuid(),
                 OwnerIdentityId = request.OwnerIdentityId,
-                ReferenceNumber = await NextReferenceAsync(cancellationToken),
+                ReferenceNumber = await NextReferenceAsync(_db, cancellationToken),
                 ClientReference = document.ClientReference,
                 Name = document.Name ?? "Bid lot",
                 Status = string.IsNullOrWhiteSpace(request.LotStatus) ? BidLotStatuses.Open : request.LotStatus,
@@ -956,7 +956,7 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 .ToListAsync(cancellationToken);
         }
 
-        private async Task<string> NextReferenceAsync(CancellationToken cancellationToken)
+        internal static async Task<string> NextReferenceAsync(VectarrPostgresDBContext db, CancellationToken cancellationToken)
         {
             for (var attempt = 0; attempt < 8; attempt++)
             {
@@ -967,8 +967,8 @@ namespace Vectarr.Palooza.ApiBusiness.Services.BidLotServices
                 }
 
                 var candidate = "BL-" + DateTime.UtcNow.ToString("yyMMdd") + "-" + new string(chars);
-                if (!await _db.BidLots.AnyAsync(lot => lot.ReferenceNumber == candidate, cancellationToken)
-                    && _db.BidLots.Local.All(lot => lot.ReferenceNumber != candidate))
+                if (!await db.BidLots.AnyAsync(lot => lot.ReferenceNumber == candidate, cancellationToken)
+                    && db.BidLots.Local.All(lot => lot.ReferenceNumber != candidate))
                 {
                     return candidate;
                 }

@@ -24,6 +24,15 @@ namespace Vectarr.Palooza.Classes.BidLots
         }
 
         /// <summary>
+        /// For a list that a row can leave without the newest time changing, such as a lot moved to another account.
+        /// </summary>
+        public static string FormatList(DateTime? newestUtc, int count)
+        {
+            var etag = FormatList(newestUtc);
+            return newestUtc == null ? etag : etag[..^1] + "-" + count.ToString(CultureInfo.InvariantCulture) + "\"";
+        }
+
+        /// <summary>
         /// 304 when If-None-Match names this representation, or when updatedSince is at or after the resource time.
         /// </summary>
         public static bool IsNotModified(string? ifNoneMatch, string etag, DateTime? updatedSince, DateTime updatedAtUtc)

@@ -10,7 +10,8 @@ using Vectarr.Palooza.DataAccess;
 namespace Vectarr.Palooza.WebApi.Controllers
 {
     /// <summary>
-    /// Vectarr admins publish a bid lot before its parts show on the public library.
+    /// Vectarr admins publish a bid lot before its parts show on the public library,
+    /// and move parts they uploaded for a client to that client's account.
     /// </summary>
     [ApiController]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
@@ -19,14 +20,18 @@ namespace Vectarr.Palooza.WebApi.Controllers
     {
         private const string AdminOnlyMessage = "This action requires a Vectarr admin account.";
         private readonly BidLotService _lots;
+        private readonly BidLotTransferService _transfer;
         private readonly PartQaService _qa;
         private readonly IVectarrAdminService _admin;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public BidLotAdminController(BidLotService lots, PartQaService qa, IVectarrAdminService admin, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
+        public BidLotAdminController(BidLotService lots, BidLotTransferService transfer, PartQaService qa, IVectarrAdminService admin, IUnitOfWork unitOfWork, IHttpContextAccessor httpContextAccessor)
         {
             _lots = lots;
+            _transfer = transfer;
             _qa = qa;
             _admin = admin;
+            _unitOfWork = unitOfWork;
             if (httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true)
             {
                 var email = httpContextAccessor.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -35,6 +40,46 @@ namespace Vectarr.Palooza.WebApi.Controllers
                     unitOfWork.SetEmail(email);
                 }
             }
+        }
+
+        /// <summary>Lots and parts on one account. Without accountId, the signed-in admin's own.</summary>
+        [HttpGet]
+        public async Task<IActionResult> List([FromQuery] int? accountId, CancellationToken cancellationToken)
+        {
+            if (!_admin.IsCurrentUserVectarrAdmin())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
+            }
+
+            var body = await _transfer.ListAsync(accountId ?? _unitOfWork.Identity?.Id ?? 0, cancellationToken);
+            return body == null ? NotFound(new ApiMessage { Message = "That account was not found." }) : Ok(body);
+        }
+
+        /// <summary>Finds an account by name, email, or company.</summary>
+        [HttpGet("accounts")]
+        public async Task<IActionResult> Accounts([FromQuery] string? search, CancellationToken cancellationToken)
+        {
+            if (!_admin.IsCurrentUserVectarrAdmin())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
+            }
+
+            return Ok(await _transfer.SearchAccountsAsync(search, cancellationToken));
+        }
+
+        /// <summary>Moves the selected parts from one account to another. All of them move, or none do.</summary>
+        [HttpPost("transfer")]
+        public async Task<IActionResult> Transfer([FromBody] BidLotTransferRequest? body, CancellationToken cancellationToken)
+        {
+            if (!_admin.IsCurrentUserVectarrAdmin())
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new ApiMessage { Message = AdminOnlyMessage });
+            }
+
+            var result = await _transfer.TransferAsync(_unitOfWork.Identity?.Id ?? 0, body, cancellationToken);
+            return result.Body == null
+                ? StatusCode(result.StatusCode, new ApiMessage { Message = result.Message ?? "" })
+                : Ok(result.Body);
         }
 
         [HttpPost("questions/{questionId:guid}/hide")]

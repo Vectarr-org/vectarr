@@ -53,6 +53,14 @@ There is no customer, shop, postal code, street, cost, markup, or price on this 
 
 A buyer upload is not public. An admin publishes it with `POST /api/admin/bid-lots/{lotId}/publish` (JWT, Vectarr admin). `unpublish` removes it from the library.
 
+A Vectarr admin can upload parts for a client on the admin's own account and then move them. These routes need a Vectarr admin JWT. An API key does not work.
+
+- `GET /api/admin/bid-lots?accountId=7` lists the lots and parts on an account. Without `accountId` it is the admin's own.
+- `GET /api/admin/bid-lots/accounts?search=cart` finds accounts by name, email, or company.
+- `POST /api/admin/bid-lots/transfer` with `{ "fromAccountId": 1, "toAccountId": 7, "partIds": ["..."] }` moves every part, or none (409 with the reason).
+
+A lot moves whole when all of its parts are named. Otherwise the named parts go to a copy of the lot on the new account, with the same `clientReference`, and the lot's reference files are on both. Moving the rest later joins them to that copy. Lots in a project, lots that are not open, and awarded parts cannot move. Moving never publishes or unpublishes a part.
+
 ## Create a lot
 
 `POST /api/bid-lots` with a JSON manifest, or `POST /api/bid-lots/bulk` with either:

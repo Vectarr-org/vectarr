@@ -1,6 +1,9 @@
 using System.IO.Compression;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Vectarr.Palooza.Classes.BidLots;
+using Vectarr.Palooza.Context;
+using Vectarr.Palooza.Model;
 using Xunit;
 
 namespace Vectarr.Palooza.Tests
@@ -98,6 +101,62 @@ namespace Vectarr.Palooza.Tests
 
             var garbage = PackageUploadValidator.Check("part_number,qty,material\nPN-1,1,@@@\n", "csv", null, []);
             Assert.Contains(garbage.Errors, issue => issue.Code == BidLotIssueCode.BadMaterial);
+        }
+
+        [Fact]
+        public void MaterialMayUseSemicolonsAndEqualsSigns()
+        {
+            const string material = "Steel sheet 2.0 mm, IS 2062 E250 (= S235JR); weldable";
+            var report = PackageUploadValidator.Check("part_number,qty,material\nPN-1,1,\"" + material + "\"\n", "csv", null, []);
+
+            Assert.Empty(report.Errors);
+            Assert.Equal(material, report.Assembly.Lots[0].Parts[0].Material);
+        }
+
+        [Theory]
+        [InlineData("process_detail", "processDetail", nameof(BidLotPart.ProcessDetail))]
+        [InlineData("thickness_mm", "thicknessMm", nameof(BidLotPart.ThicknessMm))]
+        [InlineData("size_mm", "sizeMm", nameof(BidLotPart.SizeMm))]
+        [InlineData("hands", "hands", nameof(BidLotPart.Hands))]
+        [InlineData("finish_code", "finishCode", nameof(BidLotPart.FinishCode))]
+        [InlineData("finish_text", "finishText", nameof(BidLotPart.FinishText))]
+        [InlineData("finish_lot_id", "finishLotId", nameof(BidLotPart.FinishLotId))]
+        public void PartTextIsCheckedAgainstTheDatabaseColumn(string column, string field, string property)
+        {
+            var max = ColumnLength(typeof(BidLotPart), property);
+            PackageUploadReport Check(int length) => PackageUploadValidator.Check(
+                "part_number,qty," + column + "\nPN-1,1," + new string('A', length) + "\n", "csv", null, []);
+
+            Assert.Empty(Check(max).Errors);
+            var error = Assert.Single(Check(max + 1).Errors);
+            Assert.Equal(BidLotIssueCode.BadRow, error.Code);
+            Assert.Equal("PN-1", error.PartNumber);
+            Assert.Equal(field + " is longer than " + max + " characters.", error.Message);
+        }
+
+        [Theory]
+        [InlineData("kind", nameof(BidLot.Kind))]
+        [InlineData("process", nameof(BidLot.Process))]
+        [InlineData("folder", nameof(BidLot.Folder))]
+        public void LotTextIsCheckedAgainstTheDatabaseColumn(string column, string property)
+        {
+            var max = ColumnLength(typeof(BidLot), property);
+            PackageUploadReport Check(int length) => PackageUploadValidator.Check(
+                "part_number,qty,lot_id\nPN-1,1,LOT-1\n", "csv",
+                "lot_id,lot_name," + column + "\nLOT-1,Lot one," + new string('A', length) + "\n", []);
+
+            Assert.Empty(Check(max).Errors);
+            var error = Assert.Single(Check(max + 1).Errors);
+            Assert.Equal(column + " is longer than " + max + " characters.", error.Message);
+        }
+
+        private static int ColumnLength(Type entity, string property)
+        {
+            var options = new DbContextOptionsBuilder<VectarrPostgresDBContext>()
+                .UseNpgsql("Host=127.0.0.1;Database=vectarr_model_check;Username=vectarr")
+                .Options;
+            using var db = new VectarrPostgresDBContext(options);
+            return db.Model.FindEntityType(entity)!.FindProperty(property)!.GetMaxLength()!.Value;
         }
 
         [Fact]

@@ -49,7 +49,7 @@ namespace Vectarr.Palooza.Context.Configuration
             builder.Property(x => x.ProcessDetail).HasMaxLength(500);
             builder.Property(x => x.ThicknessMm).HasMaxLength(80);
             builder.Property(x => x.SizeMm).HasMaxLength(120);
-            builder.Property(x => x.Hands).HasMaxLength(40);
+            builder.Property(x => x.Hands).HasMaxLength(200);
             builder.Property(x => x.FinishCode).HasMaxLength(80);
             builder.Property(x => x.FinishText).HasMaxLength(500);
             builder.Property(x => x.FinishLotId).HasMaxLength(80);

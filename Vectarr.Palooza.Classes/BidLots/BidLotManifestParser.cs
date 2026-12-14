@@ -414,6 +414,19 @@ namespace Vectarr.Palooza.Classes.BidLots
                 return false;
             }
 
+            var lengthError = TooLong("processDetail", part.ProcessDetail, BidLotLimits.MaxProcessDetailLength)
+                ?? TooLong("thicknessMm", part.ThicknessMm, BidLotLimits.MaxThicknessLength)
+                ?? TooLong("sizeMm", part.SizeMm, BidLotLimits.MaxSizeLength)
+                ?? TooLong("hands", part.Hands, BidLotLimits.MaxHandsLength)
+                ?? TooLong("finishCode", part.FinishCode, BidLotLimits.MaxFinishCodeLength)
+                ?? TooLong("finishText", part.FinishText, BidLotLimits.MaxFinishLength)
+                ?? TooLong("finishLotId", part.FinishLotId, BidLotLimits.MaxFinishLotIdLength);
+            if (lengthError != null)
+            {
+                result.Issues.Add(Error(BidLotIssueCode.BadRow, part.Row, part.PartNumber, lengthError));
+                return false;
+            }
+
             if (part.Requirements != null && part.Requirements.Length > BidLotLimits.MaxRequirementsLength)
             {
                 result.Issues.Add(Error(BidLotIssueCode.BadRow, part.Row, part.PartNumber, "requirements is longer than 32000 characters."));
@@ -488,7 +501,7 @@ namespace Vectarr.Palooza.Classes.BidLots
                     continue;
                 }
 
-                if (ch is ' ' or '-' or '_' or '/' or '+' or '.' or ',' or '(' or ')' or '%' or '&' or '\'' or ':')
+                if (ch is ' ' or '-' or '_' or '/' or '+' or '.' or ',' or '(' or ')' or '%' or '&' or '\'' or ':' or ';' or '=')
                 {
                     continue;
                 }
@@ -516,7 +529,16 @@ namespace Vectarr.Palooza.Classes.BidLots
                 return "clientReference is longer than 120 characters.";
             }
 
-            return ValidateShip(document.ShipTo);
+            return TooLong("kind", document.Kind, BidLotLimits.MaxKindLength)
+                ?? TooLong("process", document.Process, BidLotLimits.MaxProcessLength)
+                ?? TooLong("folder", document.Folder, BidLotLimits.MaxFolderLength)
+                ?? ValidateShip(document.ShipTo);
+        }
+
+        /// <summary>Keeps a dry run honest: a value the database column cannot hold is an error here, not on save.</summary>
+        private static string? TooLong(string field, string? value, int max)
+        {
+            return value != null && value.Length > max ? field + " is longer than " + max + " characters." : null;
         }
 
         private static string? ValidateShip(BidLotShipTo? ship)

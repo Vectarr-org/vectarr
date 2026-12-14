@@ -99,7 +99,8 @@ Checks:
 - Every named file is in the zip (`missingFile` is an error).
 - `lots.csv` `part_count`, `piece_count`, and lot rows are compared with the manifest. A mismatch is a warning.
 - CSV needs a part number column and a quantity column. Quantity is a whole number from 1 to 100000.
-- Material, when set, is letters, numbers, and ordinary punctuation, at most 500 characters.
+- Material, when set, is letters, numbers, and ordinary punctuation (including `;` and `=`), at most 500 characters.
+- Other part text has a length limit: `process_detail` 500, `thickness_mm` 80, `size_mm` 120, `hands` 200, `finish_code` 80, `finish_text` 500, `finish_lot_id` 80. In `lots.csv`: `kind` 80, `process` 120, `folder` 300. Longer values are errors, in a dry run too.
 - Extensions outside the allow list are `badExtension` errors.
 - A zero-byte file is `emptyFile`. An entry that cannot be inflated is `unreadableFile`.
 
